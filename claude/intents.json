@@ -359,20 +359,16 @@
       "id": "ci-seen-through",
       "intent": "push したら CI の結果を見届け、赤いままセッションを終わらせない",
       "why": "push して終わると、赤くなった CI に次のセッションまで誰も気付かない",
-      "rationale": ["shinyaoguri/claude-plugins:docs/decisions/0016-agent-behavior-hooks-in-plugin.md"],
+      "rationale": ["shinyaoguri/claude-plugins:docs/decisions/0016-agent-behavior-hooks-in-plugin.md", "shinyaoguri/claude-plugins:docs/decisions/0032-ci-watch-defers-to-auto-fix.md"],
       "means": [
-        {"kind": "plugin-self", "ref": "repo-standards@shinyaoguri#hooks/scripts/ci-watch-mark.sh"},
-        {"kind": "plugin-self", "ref": "repo-standards@shinyaoguri#hooks/scripts/ci-watch-stop.sh"}
+        {"kind": "doc", "ref": "claude/CLAUDE.md", "anchor": "見届けは queue と PR の監視 (Auto-fix など) に任せて終える"}
       ],
       "depends_on": [
-        {"surface": "hook-event", "name": "PostToolUse", "stability": "documented"},
-        {"surface": "hook-event", "name": "Stop", "stability": "documented"},
-        {"surface": "hook-output", "name": "exit 2", "stability": "documented"},
         {"surface": "desktop-app", "name": "PR の CI 監視 (ci-monitor / Auto-fix)", "stability": "documented"},
         {"surface": "cli", "name": "/autofix-pr", "stability": "documented"}
       ],
-      "verify": ["none: 検証は claude-plugins 側の scripts/test-rs-ci-watch.sh"],
-      "sunset": "push 後の CI の見届けが、端末と無人を含む全種別のセッションで、既定か settings の宣言で有効になり、赤のあいだセッションを続行させるようになったら"
+      "verify": ["none: 見届けは本体のデスクトップアプリ (Auto-fix) が担う。プラグインの ci-watch フックは claude-plugins の ADR 0032 で撤去した"],
+      "sunset": "本体が Auto-fix をやめるか、端末・クラウド・無人のセッションが作業の主になったら (そのときは claude-plugins の ADR 0032 の「戻す条件」に沿って手段を戻す)"
     },
     {
       "id": "frictionless-reads",
