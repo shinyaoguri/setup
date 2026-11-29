@@ -638,6 +638,25 @@
       "sunset": "本体が、設定とフックの非推奨・置換可能性を自己診断するようになったら"
     },
     {
+      "id": "supervise-student-repos",
+      "intent": "指導教員として学生のリポジトリに関わるとき、開発の主導権を学生に残す (教員の PR は学生がマージし、物差しは学生向けの軽いものを使う)",
+      "why": "自分のリポ向けの既定 (green ならマージ・重い標準) を学生リポに持ち込むと、学生から主導権と学ぶ機会を奪う",
+      "rationale": ["shinyaoguri/claude-plugins#221", "shinyaoguri/claude-plugins:docs/decisions/0033-sv-supervision.md"],
+      "means": [
+        {"kind": "plugin-self", "ref": "sv@shinyaoguri#skills/sv"},
+        {"kind": "plugin-self", "ref": "sv@shinyaoguri#hooks/scripts/sv-mark.sh"},
+        {"kind": "plugin-self", "ref": "sv@shinyaoguri#hooks/scripts/merge-guard.sh"}
+      ],
+      "depends_on": [
+        {"surface": "hook-event", "name": "UserPromptSubmit", "stability": "documented"},
+        {"surface": "hook-event", "name": "PreToolUse", "stability": "documented"},
+        {"surface": "hook-output", "name": "permissionDecision", "stability": "documented"},
+        {"surface": "harness-behavior", "name": "ユーザーが打つ /name の起動では、UserPromptSubmit の prompt に打った行がそのまま入る (Skill ツールの PreToolUse は通らない)", "stability": "documented"}
+      ],
+      "verify": ["none: 検証は claude-plugins 側の scripts/test-sv-merge-guard.sh"],
+      "sunset": "学生リポの指導をしなくなったら、または本体に「このセッションでは PR をマージしない」を宣言できる設定が入ったら"
+    },
+    {
       "id": "wish-hook-contract-against-real-claude",
       "intent": "フックの入出力の契約を、実際の本体に対して検証する",
       "why": "契約テストは自作スクリプトを直接叩くだけなので、本体がフックの仕様を変えても緑のままになる",
