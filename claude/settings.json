@@ -176,6 +176,7 @@
   "enabledPlugins": {
     "swift-lsp@claude-plugins-official": true,
     "repo-standards@shinyaoguri": true,
+    "sv@shinyaoguri": true,
     "eli5@claude-community": true,
     "cosense-cli@cosense-cli": true
   },
