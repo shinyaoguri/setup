@@ -63,6 +63,15 @@
 # 認める形は timeout(1) と $SECONDS の 2 つ。テストは
 # claude/tests/wait_deadline_guard_test.py
 #
+# update-branch-guard.py は `gh pr update-branch --rebase` と、同じことをする gh api
+# (update_method=rebase・GraphQL の updateMethod: REBASE) を止める PreToolUse フック。
+# rebase 方式は GitHub のサーバー上でコミットを作り直すので、本人名義・署名なしで
+# force push され、required_signatures の ruleset でマージできなくなる。Dependabot の PR では
+# Dependabot が以後の rebase を引き受けなくなる (issue #345)。merge 方式は GitHub が
+# merge コミットに署名するので止めない。引用・heredoc・コメントの中の字面で誤検知しない
+# よう shlex で語に分けて読むため、シェルスクリプトでなく python。テストは
+# claude/tests/update_branch_guard_test.py
+#
 # repo-standards.json はここでは配らない。正本は claude-plugins の
 # plugins/repo-standards/ に同梱されている (claude-plugins の ADR-0022)。
 #
@@ -102,6 +111,7 @@
       - gh-comment-guard.sh
       - term-guard.sh
       - wait-deadline-guard.sh
+      - update-branch-guard.py
       - signal-guard.py
       - secret-output-guard.py
       - substitution-guard.py
