@@ -264,6 +264,25 @@
       "gap": "ガードは機能しているが、冒頭コメントの前提 2 点 (Monitor は対象外・フォアグラウンドは timeout で殺される) が本体の仕様と食い違い、差し戻しが Monitor を勧めていない (shinyaoguri/setup#244)。フックが fail-open な点は shinyaoguri/setup#335"
     },
     {
+      "id": "signed-pr-updates",
+      "intent": "PR の branch を更新するとき、コミットの署名を失う形 (GitHub のサーバー上での rebase) を使わない",
+      "why": "gh pr update-branch --rebase で PR のコミットが本人名義・署名なしになり、required_signatures でマージ不能、Dependabot も rebase を拒んだ (#345)",
+      "rationale": ["claude/update-branch-guard.py の docstring", "shinyaoguri/setup#345"],
+      "means": [
+        {"kind": "self", "ref": "claude/update-branch-guard.py"}
+      ],
+      "depends_on": [
+        {"surface": "hook-event", "name": "PreToolUse", "stability": "documented"},
+        {"surface": "tool-name", "name": "Bash", "stability": "documented"},
+        {"surface": "hook-input", "name": "tool_input.command", "stability": "documented"},
+        {"surface": "hook-output", "name": "permissionDecision", "stability": "documented"},
+        {"surface": "hook-output", "name": "onFailure", "stability": "documented"}
+      ],
+      "verify": ["claude/tests/update_branch_guard_test.py"],
+      "sunset": "本体か GitHub 側が、PR の branch のサーバー上での rebase を署名付きで行うか、required_signatures のリポジトリで拒むようになったら",
+      "gap": "判定はコマンド文字列だけで、--input で渡す gh api・スクリプトファイル・curl での API 呼び出しは見ない。GitHub の UI の「Update with rebase」は人の操作でスコープ外。スキルの埋め込みシェルコマンドでは PreToolUse が発火せず検査が届かない (shinyaoguri/setup#336)"
+    },
+    {
       "id": "signal-ownership",
       "intent": "並行する他セッションのプロセスへシグナルを送らない",
       "why": "同じマシンで複数のセッションが動いており、名前で選んだ kill は別セッションの作業を巻き込む",

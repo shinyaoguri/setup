@@ -134,6 +134,13 @@
           },
           {
             "type": "command",
+            "command": "~/.claude/update-branch-guard.py",
+            "timeout": 10,
+            "onFailure": "block",
+            "statusMessage": "PR の branch をサーバー上で rebase しないか確認中"
+          },
+          {
+            "type": "command",
             "command": "~/.claude/signal-guard.py",
             "timeout": 10,
             "onFailure": "block",
