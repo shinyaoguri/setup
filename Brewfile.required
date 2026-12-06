@@ -1,0 +1,71 @@
+# 無条件に入れる土台。sillicon_mac_setup.zsh が `brew bundle install` で入れる (issue #221)。
+#
+# 一覧は **required (このファイル) と optional (Brewfile.optional)** に割ってある (issue #191)。
+# required に置くのは「**それが無いと setup・playbook か鍵まわりが成立しないもの**」だけ。
+# 「あると便利」は optional。宣言そのものはどちらの側にも残るので、「自分が何を使うか」の
+# 台帳としての価値は失わない。
+#
+# **台帳の範囲は「どのマシンでも使うもの」まで。** 特定のプロジェクトでしか使わない道具
+# (言語処理系・ビルドツール・そのプロジェクトの CLI) は、そのプロジェクトの手順が入れる
+# ものなので、ここには載せない — 実機との差がゼロになることは目指さない (issue #200)。
+# 差は README の「宣言外のものを見る」で一覧できる。
+#
+# 読み手は `brew bundle` だけ。以前は vars/packages.yml を awk の自前パーサと Ansible の
+# 2 系統が読んでいた (issue #221)。
+
+###############
+# CUI
+###############
+
+# playbook と clone が使う
+brew "git"
+# playbook を流す本体。sillicon_mac_setup.zsh の Step 3 が brew bundle より先に入れる
+# (Step 4 の ansible-galaxy が要る) が、宣言はここに置く — 無いと宣言外の一覧
+# (README) に playbook 自身の前提が並ぶ
+brew "ansible"
+# App Store の**導入状況を報告する**のと optional の mas 行を入れるのに要る。App Store
+# アプリに必須が 1 つも無くてもこれは required に残る
+brew "mas"
+# 選択 UI そのもの。fzf が一覧と preview、gum が報告を描く。required を入れた直後に
+# optional の選択を出すので、ここに在れば選択の前に揃う
+brew "fzf"
+brew "gum"
+# 配っているフックと運用の前提。claude/plan-record.sh が PR・Issue へ投稿し、
+# グローバル CLAUDE.md は Issue・PR を作業の置き場にしている。README 手順 3 の
+# `gh auth refresh` もこれ。macOS は同梱していないので、無いと配った設定が動かない
+# (issue #200)。jq もフックが使うが、こちらは macOS 15 以降が /usr/bin/jq を同梱している
+brew "gh"
+
+###############
+# GUI
+###############
+
+# playbook 自身か鍵まわりの前提。「あると便利な GUI アプリ」ではない
+#
+# bin/secret-read が使う。CLI 連携にデスクトップアプリが要る (README 手順 4)
+cask "1password"
+cask "1password-cli"
+# SSH 鍵を Secure Enclave に置く agent (コミット署名と GitHub 認証。tasks/ssh.yml)
+cask "secretive"
+# tasks/claude.yml が `claude mcp add` を打つので、playbook 自身の依存
+# (入っていないマシンではそのタスクが実行ファイル不在で失敗する。issue #177)
+cask "claude-code"
+
+###############
+# Fonts
+###############
+
+# フォントは割らない。アプリではなく**表示の土台**。8 本で 239MB (うち Noto CJK 2 本が 223MB)。
+#
+# 更新は `brew bundle install` の既定 (outdated なら upgrade、greedy なし) に任せる。
+# 8 本中 5 本が version: latest の cask で、greedy を付けると常に outdated と見なされて
+# 毎回入れ直しになる。バージョン付きの cask (Noto CJK の 2 本) だけが実際に古いとき追随する
+# (issue #174 で Ansible 側に持っていた判断と同じ)
+cask "font-m-plus-1"
+cask "font-m-plus-1p"
+cask "font-m-plus-1-code"
+cask "font-m-plus-u"
+cask "font-m-plus-2"
+cask "font-noto-sans-cjk-jp"
+cask "font-noto-serif-cjk-jp"
+cask "font-noto-mono-for-powerline"

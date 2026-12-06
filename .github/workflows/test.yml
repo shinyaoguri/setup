@@ -51,7 +51,7 @@ jobs:
         with:
           python-version: "3.14"
 
-      # osx_defaults / homebrew_cask は community.general にある。入れないと
+      # osx_defaults / git_config は community.general にある。入れないと
       # syntax-check[unknown-module] で落ち、本当の指摘が埋もれる
       - name: ansible と collection を入れる
         run: |

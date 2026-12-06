@@ -9,6 +9,7 @@ zsh -c "$(curl -fsSL https://raw.githubusercontent.com/shinyaoguri/setup/main/se
 ```
 
 無条件に入るのは**土台だけ** (git / mas / fzf / gum / gh と、1Password・Secretive・Claude Code・フォント)。
+宣言は [`Brewfile.required`](Brewfile.required) と [`Brewfile.optional`](Brewfile.optional) で、`brew bundle` が入れる ([#221](https://github.com/shinyaoguri/setup/issues/221))。
 それ以外は導入状況を報告したうえで、**入れるものをその場で選ぶ** — エディタや Office、
 スキャナのソフト、App Store のアプリは「要るときに入れれば自分で更新される」もので、
 新しいマシンを立てるたびに待つ理由が無い ([#191](https://github.com/shinyaoguri/setup/issues/191))。
@@ -28,6 +29,28 @@ zsh setup.zsh --no-optional     # 選択を出さず土台だけ
 
 後から入れたくなったら `brew install --cask <名前>` でも、`zsh setup.zsh -l` を流し直して
 選び直してもよい (既に入っているものは選択肢に出ない)。
+
+playbook は設定 (defaults・git・symlink など) だけを持ち、パッケージを入れない。playbook だけを
+流すマシンでは、先に土台を入れておく:
+
+```bash
+brew bundle install --file=Brewfile.required
+```
+
+### 宣言外のものを見る
+
+台帳に載せるのは「どのマシンでも使うもの」まで。プロジェクト固有の道具はそのプロジェクトの
+手順が入れるので、差がゼロになることは目指さない ([#200](https://github.com/shinyaoguri/setup/issues/200))。
+それでも「自分で入れたのに宣言していないもの」を一覧したいときは、宣言と `brew leaves` を突き合わせる
+(依存として入ったものは出ない。何も変更しない):
+
+```bash
+comm -13 <(cat Brewfile.required Brewfile.optional | brew bundle list --file=- --formula --cask | sort) \
+  <({ brew leaves --installed-on-request; brew list --cask; } | sort)
+```
+
+`brew bundle cleanup` は同じ問いに依存パッケージとキャッシュの掃除予定まで混ぜて答え、`--force` か
+端末での `y` で実際に消すので、一覧の用途には使わない。
 
 ## ローカル実行
 

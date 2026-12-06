@@ -1,0 +1,67 @@
+# 要るときに選んで入れるもの。sillicon_mac_setup.zsh が未導入のものを一覧にして選ばせ、
+# 選ばれた行だけを `brew bundle install` へ渡す (issue #191 / #221)。
+#
+# なぜ割るか: cask の大半は auto_updates: true で、自分で更新する。そしてこのリポジトリは
+# どこでも `brew upgrade --greedy` を走らせていない — auto_updates: true の cask は
+# --greedy なしでは更新の対象にすらならない。つまり brew の役割は**初回に入れることだけ**で、
+# 「宣言しておけば管理してもらえる」という期待は成り立っていない。一方でダウンロードは重く、
+# Office (2.7GB) と ScanSnap (1.1GB) だけで全体 (約 9.5GB) の 40% を占める。
+#
+# 台帳の範囲 (どのマシンでも使うものまで) は Brewfile.required の冒頭を参照。
+
+###############
+# CUI
+###############
+
+# macOS は vim を同梱しているので、無くても編集はできる
+brew "vim"
+brew "neovim"
+# Node を使わないマシンには要らない。外すと tasks/fnm.yml が対象外になる
+# (あちらに「fnm が無ければ skip」のガードを入れてある)
+brew "fnm"
+# zshrc が hook を読む (.envrc でディレクトリ単位に環境を切り替える)。存在チェック付き
+# なので、無くても壊れない
+brew "direnv"
+
+###############
+# GUI — **すべて auto_updates: true** で、入れれば自分で更新される
+###############
+
+cask "google-chrome"
+cask "google-drive"
+cask "discord"
+cask "visual-studio-code"
+# **手動インストーラの cask。** artifact が installer: manual なので brew は
+# .pkg を Caskroom に置くだけで、アプリのインストールは人が .pkg を開く必要がある。
+# それでも `brew list --cask gyazo` は成功を返すので「導入済み」と報告される。
+# 手順は README の「新しいマシンで」を参照 (issue #177)
+cask "gyazo"
+cask "rectangle"
+cask "zoom"
+cask "todoist-app"
+cask "notion"
+# 2.7GB。単独で最大 (issue #191 の実測)
+cask "microsoft-office"
+cask "microsoft-teams"
+cask "vlc"
+# 1.1GB。スキャナを繋がないマシンには要らない (旧名 fujitsu-scansnap-home。brew が改名を警告していた)
+cask "scansnap-home"
+cask "jump-desktop-connect"
+cask "docker-desktop"
+
+###############
+# App Store
+###############
+
+# **必須は無い。** RunCatNeo も選択式でよい — tasks/claude.yml の seed はカードの JSON を
+# 書くだけで、RunCat が入っていなくても失敗しない (受け手が居ないだけ)。
+# したがって Brewfile.required に mas 行は置かない。
+# 事前に App Store.app でサインインしておく (mas は CLI から sign-in できない)
+#
+# 2.9GB。加えて .xip の展開が CPU バウンドで 10〜20 分級かかる
+mas "Xcode", id: 497799835
+# tasks/claude.yml が seed する Custom Metrics カードの受け手 (issue #177)
+mas "RunCatNeo", id: 6757801838
+mas "ScreenPointer", id: 1368204906
+mas "Paste", id: 967805235
+mas "Jump Desktop", id: 524141863

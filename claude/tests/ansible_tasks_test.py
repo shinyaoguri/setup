@@ -16,6 +16,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from brewfile import brewfile_entries
 from hookenv import clean_env
 from ssh_key_check_test import (
     ECDSA_KEY,
@@ -88,32 +89,6 @@ class RosettaDetectionTest(unittest.TestCase):
         self.assertNotEqual(
             info.returncode, 0, "--pkg-info が不在を rc で伝えなくなった"
         )
-
-
-class FontIdempotencyTest(unittest.TestCase):
-    """フォントの導入が毎回 changed を返さないこと (issue #174)。
-
-    homebrew_cask は `"--force" not in install_options and _current_cask_is_installed()`
-    で導入済みを判定するので、force があると早期 return を飛ばして毎回入れ直す。
-    changed の数は provisioning-preflight.sh が予告に使う指標なので、常にノイズが
-    乗ると本当に変わるものが埋もれる。
-    """
-
-    def setUp(self):
-        self.body = without_comments(TASKS / "fonts.yml")
-
-    def test_does_not_force_reinstall(self):
-        self.assertNotIn(
-            "force", self.body,
-            "install_options: force は導入済みの判定を飛ばし、毎回 changed を返す",
-        )
-
-    def test_is_not_greedy(self):
-        """version: latest の cask は greedy を付けると常に outdated になる。
-
-        force を外しても greedy を付ければ同じ状態に戻るので、両方を固定する。
-        """
-        self.assertNotIn("greedy", self.body)
 
 
 class OverwriteBackupTest(unittest.TestCase):
@@ -210,14 +185,16 @@ class DefaultsTakeEffectTest(unittest.TestCase):
 
 
 class DeclaredDependencyTest(unittest.TestCase):
-    """playbook 自身が要求するものは vars/packages.yml に宣言する (issue #177)。
+    """playbook 自身が要求するものは Brewfile に宣言する (issue #177 / #221)。
 
     宣言が無いと、新しいマシンでそのタスクが実行ファイル不在で失敗するか、
     受け手が居ないまま黙って空振りする。
     """
 
     def setUp(self):
-        self.packages = without_comments(TASKS.parent / "vars" / "packages.yml")
+        self.required = brewfile_entries(TASKS.parent / "Brewfile.required")
+        self.optional = brewfile_entries(TASKS.parent / "Brewfile.optional")
+        self.declared = self.required | self.optional
         self.claude_task = without_comments(TASKS / "claude.yml")
 
     def test_claude_code_is_declared(self):
@@ -227,11 +204,7 @@ class DeclaredDependencyTest(unittest.TestCase):
         選ばなかったマシンで Step 6 が失敗するため)。
         """
         self.assertIn("claude mcp add", self.claude_task)
-        self.assertIn("- claude-code", self.packages)
-
-    def required_formulae(self):
-        block = self.packages.split("homebrew_packages_required:")[1].split("\n\n")[0]
-        return re.findall(r"^\s+-\s+(\S+)", block, re.M)
+        self.assertIn(("cask", "claude-code"), self.declared)
 
     def test_gh_is_declared_as_required(self):
         """配っているフックが `gh` を打つ (issue #200)。
@@ -246,16 +219,16 @@ class DeclaredDependencyTest(unittest.TestCase):
             if re.search(r"(^|[\s(|;&])gh\s+(pr|issue|api|repo)\b", without_comments(path), re.M)
         ]
         self.assertTrue(callers, "gh を打つフックが見つからない (この検査の前提が変わった)")
-        self.assertIn("gh", self.required_formulae())
+        self.assertIn(("brew", "gh"), self.required)
 
     def test_direnv_is_declared(self):
         """zshrc が direnv の hook を読む。無くても壊れない (存在チェック付き) ので optional。"""
         self.assertIn("direnv hook zsh", (TASKS.parent / "zshrc").read_text())
-        self.assertIn("- direnv", self.packages)
+        self.assertIn(("brew", "direnv"), self.optional)
 
     def test_mas_is_declared(self):
-        """sillicon_mac_setup.zsh が App Store の導入に使う。"""
-        self.assertIn("- mas", self.packages)
+        """Brewfile.optional の mas 行を入れるのに要る。"""
+        self.assertIn(("brew", "mas"), self.required)
 
     def test_runcat_is_declared(self):
         """tasks/claude.yml が seed する Custom Metrics カードの受け手。
@@ -264,7 +237,7 @@ class DeclaredDependencyTest(unittest.TestCase):
         失敗しない。issue #191) が、台帳からは消さない。
         """
         self.assertIn("runcat-metrics.py --seed", self.claude_task)
-        self.assertIn("RunCatNeo", self.packages)
+        self.assertIn(("mas", "RunCatNeo"), self.declared)
 
     def test_gyazo_manual_installer_is_surfaced(self):
         """gyazo cask は installer: manual で、brew は .pkg を置くだけ。
@@ -388,7 +361,7 @@ class FirstRunWithoutKeyTest(GitTaskTestCase):
 
     Secretive は同じ実行の中で入ったばかりで、鍵を作るのは GUI 操作 — つまり初回は
     **必ず**鍵が無い。tasks/git.yml がそこで fail していたため、playbook は順序で後ろに
-    ある fonts / terminal / zshrc / claude / fnm を一切適用せず、bootstrap も set -e で
+    ある terminal / zshrc / claude / fnm を一切適用せず、bootstrap も set -e で
     Step 7 と最後の案内へ届かなかった。「鍵がまだ無い」は途中経過であって失敗ではない。
     """
 

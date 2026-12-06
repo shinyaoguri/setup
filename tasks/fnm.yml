@@ -1,7 +1,7 @@
 ---
 # fnm + Node.js のインストール
 #
-# fnm は homebrew_packages_optional なので、**入っていないマシンがある** (issue #191)。
+# fnm は Brewfile.optional (選んで入れるもの) なので、**入っていないマシンがある** (issue #191)。
 # 無い状態で下のタスクを走らせると command not found で落ちるので、まず存在を見て
 # 以降を丸ごと skip する。「Node を使わないマシン」は正常な状態であって失敗ではない。
 - name: Check whether fnm is installed

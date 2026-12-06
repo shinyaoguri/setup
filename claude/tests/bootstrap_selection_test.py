@@ -3,9 +3,9 @@
 
 対話そのものは自動で検証しにくいので、**壊れると困るところ**に絞って見る:
 
-  - 一覧の抽出が新しいキー (required / optional) から正しく読めること
+  - 宣言 (Brewfile.required / Brewfile.optional) を brew bundle が読めて、required の土台が
+    optional へ落ちていないこと (issue #221)
   - **非対話で止まらないこと** — CI や無人実行で fzf を出すと、待ち続けて終わらない
-  - required に置いたものが optional へ落ちていないこと (落ちると playbook が壊れる)
   - **選んでいないものが入らないこと** — ここだけは本物の fzf を pty 上で動かして見る
     (issue #267)
 
@@ -27,11 +27,14 @@ import time
 import unittest
 from pathlib import Path
 
+from brewfile import brewfile_entries
 from hookenv import clean_env
 
 REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPT = REPO / "sillicon_mac_setup.zsh"
-PACKAGES = REPO / "vars" / "packages.yml"
+REQUIRED = REPO / "Brewfile.required"
+OPTIONAL = REPO / "Brewfile.optional"
+BREW = shutil.which("brew")
 
 def script_function(name):
     """本体から関数の定義を切り出す (`name() {` から、行頭の `}` まで)。
@@ -44,66 +47,71 @@ def script_function(name):
     return match.group(0)
 
 
-def yaml_list(key):
-    """**本体の yaml_list をそのまま流す。** 以前はここに awk の写しを持っていた。写しは
-    本体だけを直したときに「テストは緑なのに本番は読めない」をそのまま起こす (#218)。
-    """
-    r = subprocess.run(
-        ["zsh", "-f", "-c", script_function("yaml_list") + '\nyaml_list "$1"', "zsh", key],
-        capture_output=True, text=True, check=True,
-        env=clean_env(PACKAGES_YAML=str(PACKAGES)),
-    )
-    return [l for l in r.stdout.split("\n") if l]
+def code_lines(text):
+    """コメント行を除いた行。説明文の中の言及を「読み手が居る」と数えないため。"""
+    return [line for line in text.splitlines() if not line.lstrip().startswith("#")]
 
 
-class ListExtractionTest(unittest.TestCase):
-    """スクリプトが読む形で一覧が取れること。"""
+class DeclarationTest(unittest.TestCase):
+    """何をどちらへ宣言しているか (issue #191 / #221)。"""
 
-    def test_required_and_optional_are_both_present(self):
-        for key in (
-            "homebrew_packages_required",
-            "homebrew_packages_optional",
-            "homebrew_cask_packages_required",
-            "homebrew_cask_packages_optional",
-            "font_casks",
-        ):
-            with self.subTest(key):
-                self.assertTrue(yaml_list(key), f"{key} が読めない")
-
-    def test_old_flat_keys_are_gone(self):
-        """旧キーが残っていると、どちらを読んでいるか分からなくなる。"""
-        body = PACKAGES.read_text()
-        for old in ("\nhomebrew_packages:", "\nhomebrew_cask_packages:", "\nappstore_apps:"):
-            with self.subTest(old.strip()):
-                self.assertNotIn(old, body, f"旧キー {old.strip()} が残っている")
+    def setUp(self):
+        self.required = brewfile_entries(REQUIRED)
+        self.optional = brewfile_entries(OPTIONAL)
 
     def test_infrastructure_stays_required(self):
-        """playbook 自身か鍵まわりの前提は optional へ落とさない。
+        """setup・playbook 自身か鍵まわりの前提は optional へ落とさない。
 
-        落ちると、選ばなかったマシンで Step 6 が実行ファイル不在で失敗する。
+        落ちると、選ばなかったマシンで選択 UI か Step 6 が実行ファイル不在で失敗する。
         """
-        formulae = yaml_list("homebrew_packages_required")
-        casks = yaml_list("homebrew_cask_packages_required")
-        for name, where in (
-            ("git", formulae), ("mas", formulae), ("fzf", formulae), ("gum", formulae),
-            ("claude-code", casks), ("secretive", casks),
-            ("1password", casks), ("1password-cli", casks),
+        for entry in (
+            ("brew", "git"), ("brew", "ansible"), ("brew", "mas"), ("brew", "fzf"), ("brew", "gum"), ("brew", "gh"),
+            ("cask", "claude-code"), ("cask", "secretive"),
+            ("cask", "1password"), ("cask", "1password-cli"),
         ):
-            with self.subTest(name):
-                self.assertIn(name, where, f"{name} が required から外れている")
+            with self.subTest(entry):
+                self.assertIn(entry, self.required, f"{entry} が required から外れている")
+
+    def test_fonts_stay_required(self):
+        """フォントは割らない (アプリではなく表示の土台)。"""
+        fonts = {name for kind, name in self.required if name.startswith("font-")}
+        self.assertEqual(len(fonts), 8, fonts)
 
     def test_heavy_apps_are_optional(self):
         """実測で重いものが必須側に戻っていないこと (Office 2.7GB / ScanSnap 1.1GB)。"""
-        optional = yaml_list("homebrew_cask_packages_optional")
-        for name in ("microsoft-office", "fujitsu-scansnap-home"):
+        for name in ("microsoft-office", "scansnap-home"):
             with self.subTest(name):
-                self.assertIn(name, optional)
+                self.assertIn(("cask", name), self.optional)
 
     def test_appstore_has_no_required_side(self):
         """App Store に必須は無い (RunCat の seed はカードを書くだけで失敗しない)。"""
-        body = PACKAGES.read_text()
-        self.assertNotIn("appstore_apps_required:", body)
-        self.assertIn("appstore_apps_optional:", body)
+        self.assertEqual({e for e in self.required if e[0] == "mas"}, set())
+        self.assertTrue({e for e in self.optional if e[0] == "mas"})
+
+    def test_nothing_is_declared_twice(self):
+        """両方に載ると、どちらの扱いなのか分からなくなる。"""
+        self.assertEqual(self.required & self.optional, set())
+
+    @unittest.skipUnless(BREW, "brew が無いので書式は見られない (CI は macOS runner)")
+    def test_brew_bundle_reads_every_entry(self):
+        """**読み手は brew bundle だけ**なので、書式の正しさは brew bundle 自身に聞く。
+
+        宣言を数えた数と brew bundle が読めた数が揃っていること。書き損じた行
+        (引用符の閉じ忘れ・mas の id 抜け) は brew bundle が読めないか、数が合わなくなる。
+        """
+        for path in (REQUIRED, OPTIONAL):
+            with self.subTest(path.name):
+                result = subprocess.run(
+                    [BREW, "bundle", "list", "--all", f"--file={path}"],
+                    capture_output=True, text=True, timeout=300,
+                    env=clean_env(HOMEBREW_NO_AUTO_UPDATE="1"),
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                listed = [l for l in result.stdout.splitlines() if l]
+                self.assertEqual(
+                    sorted(listed), sorted(name for _, name in brewfile_entries(path)),
+                    result.stderr,
+                )
 
 
 class NonInteractiveTest(unittest.TestCase):
@@ -155,29 +163,28 @@ class NonInteractiveTest(unittest.TestCase):
 class PreviewQuotingTest(unittest.TestCase):
     """fzf は {N} を**シェル引用して**渡す (issue #191)。
 
-    文字列の中へ埋めると `App Store ID: '524141863'` のように引用符ごと表示される。
-    preview は「何なのか分からないものを確かめる」ための窓なので、そこに実装の都合が
-    漏れると読む側の負担になる。printf の引数として渡せば引用は剥がれる。
+    文字列の中へ埋めると `'RunCatNeo'` のように引用符ごと表示される。preview は
+    「何なのか分からないものを確かめる」ための窓なので、そこに実装の都合が漏れると
+    読む側の負担になる。printf の引数として渡せば引用は剥がれる。
     """
 
     def preview_command(self, marker):
         """スクリプトから preview コマンド (fzf_select の第 2 引数) を取り出す。"""
-        for line in SCRIPT.read_text().split("\n"):
-            if marker in line and not line.lstrip().startswith("#"):
+        for line in code_lines(SCRIPT.read_text()):
+            if marker in line:
                 m = re.search(r"'([^']*" + re.escape(marker) + r"[^']*)'", line)
                 self.assertIsNotNone(m, f"preview コマンドを読み取れない: {line}")
                 return m.group(1)
         self.fail(f"{marker} を含む preview コマンドが無い")
 
     def test_appstore_preview_shows_no_quotes(self):
-        cmd = self.preview_command("App Store ID")
-        # fzf がするのと同じ引用をして実行する
-        cmd = cmd.replace("{2..}", "'RunCatNeo'").replace("{1}", "'6757801838'")
+        cmd = self.preview_command("App Store アプリ (mas)")
+        # fzf がするのと同じ引用をして実行する。名前に空白がある App Store アプリで見る
+        cmd = cmd.replace("{2..}", "'Jump Desktop'").replace("{1}", "'mas'")
         out = subprocess.run(
             ["zsh", "-f", "-c", cmd], capture_output=True, text=True, check=True
         ).stdout
-        self.assertIn("RunCatNeo", out)
-        self.assertIn("6757801838", out)
+        self.assertIn("Jump Desktop", out)
         self.assertNotIn(
             "'", out, "fzf の引用符が preview に漏れている (printf の引数へ渡す)"
         )
@@ -222,15 +229,17 @@ class FnmGuardTest(unittest.TestCase):
         )
 
 
-class CaskInstallTest(unittest.TestCase):
-    """cask を 1 本入れる関数の振る舞い (issue #199)。
+class FakeBrewTestCase(unittest.TestCase):
+    """偽 brew を PATH の先頭に置いて本体の関数を流す。"""
 
-    手で入れたアプリがあるマシンでは、`brew list --cask` が偽を返し (brew の管理下に
-    無い)、素の `brew install --cask` は "It seems there is already an App at …" で
-    失敗する。スクリプトは set -e なので、その 1 本で setup 全体が終わっていた。
-    required の 4 本 (1Password・Secretive・Claude Code) はどれも手で入れがちなもので、
-    新品でないマシンへ setup を流すと踏む。
-    """
+    #: 偽 brew の本体。引数を控え、broken を含む Brewfile の install だけ失敗する
+    BREW_SCRIPT = (
+        "#!/bin/sh\n"
+        'echo "$*" >> "$BREW_LOG"\n'
+        'case "$*" in *"bundle install"*broken*) echo "Installing broken has failed!" >&2; exit 1 ;; esac\n'
+        'case "$*" in *"bundle check"*) cat "$BREW_CHECK_OUTPUT" >&2; exit 1 ;; esac\n'
+        "exit 0\n"
+    )
 
     def setUp(self):
         self.workdir = tempfile.TemporaryDirectory()
@@ -239,66 +248,153 @@ class CaskInstallTest(unittest.TestCase):
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.log = self.root / "brew.log"
-        # 偽 brew。引数を控え、名前が broken-* の cask だけ失敗する
+        self.log.write_text("")
+        self.check_output = self.root / "check-output"
+        self.check_output.write_text("")
         brew = self.bin / "brew"
-        brew.write_text(
-            "#!/bin/sh\n"
-            f'echo "$*" >> "{self.log}"\n'
-            'for a in "$@"; do case "$a" in broken-*) exit 1 ;; esac; done\n'
-            "exit 0\n"
-        )
+        brew.write_text(self.BREW_SCRIPT)
         brew.chmod(brew.stat().st_mode | stat.S_IEXEC)
 
-    def run_installs(self, *pairs):
-        """本体から install_cask を切り出し、本体と同じ set -e の下で順に呼ぶ。"""
-        body = SCRIPT.read_text()
-        start = body.index("CASK_FAILED_REQUIRED=()")
-        end = body.index("# --- cask の導入ここまで")
-        calls = "\n".join(f"install_cask {name} {kind}" for name, kind in pairs)
-        report = (
-            'printf "required=%s\\n" "${CASK_FAILED_REQUIRED[*]}"\n'
-            'printf "optional=%s\\n" "${CASK_FAILED_OPTIONAL[*]}"\n'
+    def run_functions(self, *names, script, stdin=None):
+        """本体から関数を切り出し、本体と同じ set -e の下で流す。"""
+        defs = "\n".join(script_function(name) for name in names)
+        env = clean_env(
+            PATH=f"{self.bin}:/usr/bin:/bin",
+            BREW_LOG=str(self.log), BREW_CHECK_OUTPUT=str(self.check_output),
         )
-        env = clean_env(PATH=f"{self.bin}:/usr/bin:/bin")
         return subprocess.run(
             # -f: ~/.zshenv を読ませない。読むと /opt/homebrew/bin が偽 brew の前へ入り、
-            # **本物の brew を呼んでしまう** (このテストを書いているときに実際に踏んだ)
-            ["zsh", "-f", "-c", "set -e\n" + body[start:end] + "\n" + calls + "\n" + report],
-            capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=30,
+            # **本物の brew を呼んでしまう** (#199 のテストを書いているときに実際に踏んだ)
+            ["zsh", "-f", "-c", "set -e\n" + defs + "\n" + script],
+            capture_output=True, text=True, env=env, input=stdin, timeout=30,
         )
 
-    def test_existing_apps_are_adopted(self):
-        """既に在るアプリは brew の管理下へ取り込む (--adopt)。"""
-        self.run_installs(("secretive", "required"))
-        self.assertIn("install --cask --adopt secretive", self.log.read_text())
 
-    def test_one_failure_does_not_stop_the_rest(self):
-        """1 本の失敗で setup 全体を止めない。後ろの cask も入れ、失敗は控える。"""
-        result = self.run_installs(
-            ("broken-required", "required"),
-            ("broken-optional", "optional"),
-            ("after-the-failures", "optional"),
+class BundleMissingTest(FakeBrewTestCase):
+    """未導入の判定は brew bundle check の出力から取る (issue #221)。"""
+
+    CHECK = (
+        "brew bundle can't satisfy your Brewfile's dependencies.\n"
+        "→ Cask kiri needs to be installed.\n"
+        "→ App Jump Desktop needs to be installed.\n"
+        "→ Formula fnm needs to be installed.\n"
+        "Satisfy missing dependencies with `brew bundle install`.\n"
+    )
+
+    def test_each_kind_is_read_from_stderr(self):
+        """一覧は **stderr** に出る。stdout だけを読むと「全部導入済み」に見える。"""
+        self.check_output.write_text(self.CHECK)
+        result = self.run_functions("bundle_missing", script="bundle_missing Brewfile.optional")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            ["cask\tkiri", "mas\tJump Desktop", "brew\tfnm"],
         )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("after-the-failures", self.log.read_text(), "失敗の後ろが実行されていない")
-        self.assertIn("required=broken-required\n", result.stdout)
-        self.assertIn("optional=broken-optional\n", result.stdout)
+        self.assertIn("--no-upgrade", self.log.read_text(), "古いだけのものを未導入に数える")
 
-    def test_success_is_not_recorded_as_failure(self):
-        result = self.run_installs(("fine", "required"))
-        self.assertIn("required=\n", result.stdout)
+    def test_satisfied_means_nothing_missing(self):
+        """check が非ゼロでも、set -e で落とさない (未導入があるのは正常な状態)。"""
+        self.check_output.write_text("The Brewfile's dependencies are satisfied.\n")
+        result = self.run_functions("bundle_missing", script="bundle_missing Brewfile.optional")
+        self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
 
-    def test_every_cask_install_goes_through_the_function(self):
-        """素の `brew install --cask` を残さない (そこだけ set -e で止まる形に戻る)。"""
-        body = SCRIPT.read_text()
-        start = body.index("CASK_FAILED_REQUIRED=()")
-        end = body.index("# --- cask の導入ここまで")
-        outside = body[:start] + body[end:]
+
+class BundlePickTest(FakeBrewTestCase):
+    """選ばれたものに当たる行だけを Brewfile から抜く。"""
+
+    BREWFILE = (
+        "# cask \"font-m-plus-1\" はコメント\n"
+        'cask "font-m-plus-1p"\n'
+        'cask "font-m-plus-1"\n'
+        'brew "fnm"\n'
+        'mas "Jump Desktop", id: 524141863\n'
+    )
+
+    def pick(self, chosen):
+        brewfile = self.root / "Brewfile"
+        brewfile.write_text(self.BREWFILE)
+        result = self.run_functions("bundle_pick", script=f'bundle_pick "{brewfile}"', stdin=chosen)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.splitlines()
+
+    def test_exact_name_only(self):
+        """font-m-plus-1 を選んで font-m-plus-1p やコメントまで入れない。"""
+        self.assertEqual(self.pick("cask\tfont-m-plus-1\n"), ['cask "font-m-plus-1"'])
+
+    def test_kind_must_match(self):
+        self.assertEqual(self.pick("cask\tfnm\n"), [])
+
+    def test_names_with_spaces_and_ids(self):
+        self.assertEqual(
+            self.pick("mas\tJump Desktop\nbrew\tfnm\n"),
+            ['brew "fnm"', 'mas "Jump Desktop", id: 524141863'],
+        )
+
+    def test_nothing_chosen_picks_nothing(self):
+        self.assertEqual(self.pick(""), [])
+
+
+class BundleInstallTest(FakeBrewTestCase):
+    """1 本の失敗で setup 全体を止めない (issue #199)。
+
+    brew bundle install は失敗を数えて残りを続け、最後に非ゼロで終わる。このスクリプトは
+    set -e なので、そのまま受けると後ろ (選択・playbook・秘密のキャッシュ) が走らない。
+    """
+
+    def test_failure_does_not_stop_the_script(self):
+        result = self.run_functions(
+            "bundle_install", script="bundle_install Brewfile.broken\necho after"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("after", result.stdout, "失敗の後ろが実行されていない")
+        self.assertIn("最後にまとめて報告します", result.stdout)
+
+    def test_installs_through_brew_bundle(self):
+        self.run_functions("bundle_install", script="bundle_install Brewfile.required")
+        self.assertIn("bundle install --file=Brewfile.required", self.log.read_text())
+
+
+class ScriptWiringTest(unittest.TestCase):
+    """本体が宣言をどう読み、どの順で入れるか (issue #221 / #240)。"""
+
+    def setUp(self):
+        self.body = SCRIPT.read_text()
+        self.code = "\n".join(code_lines(self.body))
+
+    def test_both_brewfiles_are_read(self):
+        """宣言だけで読み手の居ないファイルを作らない (#240 の再発防止)。"""
+        for name in ("Brewfile.required", "Brewfile.optional"):
+            with self.subTest(name):
+                self.assertIn(name, self.code)
+
+    def test_no_private_parser_remains(self):
+        """読み手は brew bundle だけ。自前のパーサへ戻さない。"""
+        self.assertNotIn("packages.yml", self.code)
+        self.assertNotIn("yaml_list", self.code)
+
+    def test_packages_are_installed_only_through_brew_bundle(self):
+        """素の `brew install` / `mas install` を残さない (そこだけ set -e で止まる形に戻る)。
+
+        例外は Step 3 の ansible だけ (brew bundle より前に要る)。
+        """
         bare = [
-            line.strip() for line in outside.splitlines()
-            if "brew install --cask" in line and not line.lstrip().startswith(("#", "echo"))
+            line.strip() for line in code_lines(self.body)
+            if re.search(r"\b(brew install|mas install)\b", line)
+            and not line.lstrip().startswith("echo")
         ]
-        self.assertEqual(bare, [])
+        self.assertEqual(bare, ["brew install ansible"])
+
+    def test_optional_is_judged_after_required_is_installed(self):
+        """mas 行の判定には mas 自身が要る。新しいマシンでは required で入ったばかり。"""
+        required = self.code.index('bundle_install "$BREWFILE_REQUIRED"')
+        judged = self.code.index('OPTIONAL_MISSING=$(bundle_missing "$BREWFILE_OPTIONAL")')
+        self.assertLess(required, judged)
+
+    def test_optional_is_offered_before_the_playbook_runs(self):
+        """fnm は tasks/fnm.yml の前に入っていないと、その回の Node.js が skip される。"""
+        offered = self.code.index("fzf_select '任意のパッケージ")
+        playbook = self.code.index('ansible-playbook -i "localhost,"')
+        self.assertLess(offered, playbook)
 
     def test_required_failure_makes_the_script_exit_nonzero_at_the_end(self):
         """必須が入らなかったら、最後まで進めたうえで失敗として終わる。
@@ -306,76 +402,14 @@ class CaskInstallTest(unittest.TestCase):
         途中で止めないことと、成功として終わらせないことは別。必須が欠けたまま
         緑で終わると、鍵まわりや playbook の前提が無いことに気付けない。
         """
-        body = SCRIPT.read_text()
-        tail = body[body.index("セットアップが完了しました"):]
-        self.assertRegex(tail, r"CASK_FAILED_REQUIRED\[@\]\} > 0[^\n]*\n(?:.*\n)*?\s*exit 1")
-
-
-class OptionalFormulaTest(unittest.TestCase):
-    """optional の formula も、選べて入る (issue #240)。
-
-    #191 で「optional は選ばせる」形にしたとき、formula の選択が抜けた。playbook が
-    入れるのは required だけ、fzf が出すのは cask と App Store だけで、
-    `homebrew_packages_optional` (vim / neovim / fnm / direnv) は**どこからも読まれて
-    いなかった**。tasks/fnm.yml は「fnm が無ければ skip」なので、新しいマシンでは
-    Node.js が黙って入らない。
-    """
-
-    def setUp(self):
-        self.body = SCRIPT.read_text()
-
-    def test_every_optional_key_is_read_by_the_script(self):
-        """宣言だけで読み手の居ないキーを作らない。"""
-        packages = (REPO / "vars" / "packages.yml").read_text()
-        keys = re.findall(r"^([a-z_]+_optional):", packages, re.M)
-        self.assertGreaterEqual(len(keys), 3, f"optional のキーを読み取れていない: {keys}")
-        unread = [
-            key for key in keys
-            if not re.search(rf"yaml_(?:list|appstore)\s+{key}\b", self.body)
-        ]
-        self.assertEqual(unread, [], "宣言されているのに、選択肢へ出す読み手が居ない")
-
-    def test_formulae_are_offered_before_the_playbook_runs(self):
-        """fnm は tasks/fnm.yml の前に入っていないと、その回の Node.js が skip される。"""
-        offered = self.body.index("yaml_list homebrew_packages_optional")
-        playbook = self.body.index('ansible-playbook -i "localhost,"')
-        self.assertLess(offered, playbook)
-
-    def run_installs(self, *names):
-        workdir = tempfile.TemporaryDirectory()
-        self.addCleanup(workdir.cleanup)
-        bin_dir = Path(workdir.name) / "bin"
-        bin_dir.mkdir()
-        self.log = Path(workdir.name) / "brew.log"
-        brew = bin_dir / "brew"
-        brew.write_text(
-            "#!/bin/sh\n"
-            f'echo "$*" >> "{self.log}"\n'
-            'for a in "$@"; do case "$a" in broken-*) exit 1 ;; esac; done\n'
-            "exit 0\n"
-        )
-        brew.chmod(brew.stat().st_mode | stat.S_IEXEC)
-        start = self.body.index("FORMULA_FAILED=()")
-        end = self.body.index("# --- formula の導入ここまで")
-        calls = "\n".join(f"install_formula {name}" for name in names)
-        return subprocess.run(
-            ["zsh", "-f", "-c", "set -e\n" + self.body[start:end] + "\n" + calls
-             + '\nprintf "failed=%s\\n" "${FORMULA_FAILED[*]}"\n'],
-            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
-            env=clean_env(PATH=f"{bin_dir}:/usr/bin:/bin"),
-        )
-
-    def test_one_failure_does_not_stop_the_rest(self):
-        """cask と同じ扱い。1 本の失敗で setup 全体を止めず、控えて続ける (#199)。"""
-        result = self.run_installs("broken-formula", "fnm")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("install fnm", self.log.read_text(), "失敗の後ろが実行されていない")
-        self.assertIn("failed=broken-formula\n", result.stdout)
-
-    def test_failures_are_reported_at_the_end(self):
         tail = self.body[self.body.index("セットアップが完了しました"):]
-        self.assertIn("FORMULA_FAILED", tail)
+        self.assertRegex(
+            tail, r'REQUIRED_LEFT=\$\(bundle_missing "\$BREWFILE_REQUIRED"\)(?:.*\n)*?\s*exit 1'
+        )
 
+    def test_optional_failures_are_reported_at_the_end(self):
+        tail = self.body[self.body.index("セットアップが完了しました"):]
+        self.assertIn("OPTIONAL_LEFT", tail)
 
 
 FZF = shutil.which("fzf")
