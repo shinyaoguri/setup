@@ -1,7 +1,7 @@
 # CI 設定そのものの陳腐化防止: GitHub Actions のバージョンを週次で監視する。
 # actions/checkout が v4 のまま v7 まで離れていたのに誰も気付けなかったので入れた
 # (issue #179)。対象は Actions だけ — このリポジトリは言語の依存関係を持たない
-# (パッケージは vars/packages.yml から brew / mas が入れるもので、管理対象外)。
+# (パッケージは Brewfile.required / Brewfile.optional から brew bundle が入れるもので、管理対象外)。
 version: 2
 updates:
   - package-ecosystem: github-actions

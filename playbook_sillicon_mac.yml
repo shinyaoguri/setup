@@ -9,25 +9,19 @@
   connection: local
   gather_facts: true
 
-  vars_files:
-    - vars/packages.yml
-
   tasks:
     - name: macOS system defaults
       tags: macos
       ansible.builtin.import_tasks: tasks/macos.yml
 
-    - name: Homebrew formulae
-      tags: homebrew
-      ansible.builtin.import_tasks: tasks/homebrew.yml
-
     - name: Rosetta 2
       tags: rosetta
       ansible.builtin.import_tasks: tasks/rosetta.yml
 
-    # Homebrew Cask apps と App Store apps は sillicon_mac_setup.zsh の
-    # Step 5.5 / Step 5.6 で先行インストール済み (interactive TTY が必要なため
-    # Ansible 配下の subprocess sudo では TTY 不足でコケる)。
+    # パッケージ (formula・cask・フォント・App Store) は playbook の管轄ではない。
+    # Brewfile.required / Brewfile.optional が宣言し、sillicon_mac_setup.zsh の Step 5.5 が
+    # brew bundle で入れる (cask の sudo に interactive TTY が要るため。issue #221)。
+    # playbook だけを流すマシンでは先に `brew bundle install --file=Brewfile.required`
 
     - name: SSH client config (Secretive agent)
       tags: ssh
@@ -36,10 +30,6 @@
     - name: Git identity and SSH commit signing
       tags: git
       ansible.builtin.import_tasks: tasks/git.yml
-
-    - name: Fonts
-      tags: fonts
-      ansible.builtin.import_tasks: tasks/fonts.yml
 
     - name: Terminal.app defaults
       tags: terminal

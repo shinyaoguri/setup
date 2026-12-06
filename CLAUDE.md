@@ -7,14 +7,16 @@ macOS の環境構築 (Ansible) と、Claude Code のグローバル設定の実
 ## 構成
 
 - `setup.zsh` — ワンライナーの入口。`-l` でローカルモード (クローン済みの場合)
-- `sillicon_mac_setup.zsh` — 前段。Xcode CLT / Homebrew / Ansible / Cask / mas を入れる。
-  Cask と App Store は interactive TTY が要るため Ansible の外で先に済ませている。
+- `sillicon_mac_setup.zsh` — 前段。Xcode CLT / Homebrew / Ansible を入れ、Brewfile を `brew bundle` で入れる。
+  cask と App Store は interactive TTY が要るため Ansible の外で済ませている。
   optional の選択 (fzf) もここ。`--with-optional` / `--no-optional` で選択を省ける
 - `playbook_sillicon_mac.yml` — `tasks/*.yml` を tag 付きで import するだけ
 - `tasks/*.yml` — 1 ファイル 1 関心。tag 名はファイル名と同じ (`tasks/claude.yml` → `--tags claude`)
-- `vars/packages.yml` — インストール対象のパッケージ一覧。`*_required` は無条件に入れる土台
-  (無いと playbook か鍵まわりが成立しないもの)、`*_optional` は `sillicon_mac_setup.zsh` が
-  fzf で選ばせるもの。required へ足すのは「無いと壊れる」ことを言えるときだけ
+- `Brewfile.required` / `Brewfile.optional` — インストール対象のパッケージ一覧 (formula・cask・
+  フォント・App Store)。読み手は `brew bundle` だけで、`sillicon_mac_setup.zsh` が入れる (#221)。
+  required は無条件に入れる土台 (無いと setup・playbook か鍵まわりが成立しないもの)、optional は
+  未導入のものを fzf で選ばせる。required へ足すのは「無いと壊れる」ことを言えるときだけ。
+  Ansible はパッケージを入れない (設定だけ)
 - `agents/AGENTS.md` — 全エージェント共通のグローバル規約の正本。Claude には `~/.claude/AGENTS.md`
   (`claude/CLAUDE.md` が `@` で取り込む)、Codex には生成物 `codex/AGENTS.md` の一部として届く
 - `claude/` — Claude Code のグローバル設定の実体。`tasks/claude.yml` が `~/.claude/` へ symlink する

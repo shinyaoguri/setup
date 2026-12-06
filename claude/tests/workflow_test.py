@@ -174,7 +174,7 @@ class DeclaredChecksActuallyRunTest(unittest.TestCase):
         )
 
     def test_the_linter_gets_the_collections_it_needs(self):
-        """osx_defaults / homebrew_cask は community.general にある。
+        """osx_defaults / git_config は community.general にある。
 
         入れないと syntax-check[unknown-module] で落ち、本当の指摘が埋もれる。
         """
