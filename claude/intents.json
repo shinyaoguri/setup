@@ -98,7 +98,7 @@
         {"kind": "native", "ref": "settings:autoMode.allow"},
         {"kind": "native", "ref": "settings:autoMode.soft_deny"},
         {"kind": "native", "ref": "settings:autoMode.environment"},
-        {"kind": "doc", "ref": "claude/CLAUDE.md", "anchor": "止まるのは次の 5 つだけ"}
+        {"kind": "doc", "ref": "agents/AGENTS.md", "anchor": "止まるのは次の 5 つだけ"}
       ],
       "depends_on": [
         {"surface": "settings-key", "name": "autoMode", "stability": "documented"},
@@ -119,7 +119,7 @@
       "why": "プラン承認 201 回で新しい情報は 0 件だった一方、合意なしに編集が広がる事故は実在する",
       "rationale": ["shinyaoguri/claude-plugins:docs/decisions/0017-approval-at-the-plan.md", "shinyaoguri/claude-plugins:docs/decisions/0016-agent-behavior-hooks-in-plugin.md"],
       "means": [
-        {"kind": "doc", "ref": "claude/CLAUDE.md", "anchor": "人間の確認は「実装に入る前のプラン」1 点に集約する"},
+        {"kind": "doc", "ref": "agents/AGENTS.md", "anchor": "人間の確認は「実装に入る前のプラン」1 点に集約する"},
         {"kind": "plugin-self", "ref": "repo-standards@shinyaoguri#hooks/scripts/plan-gate.sh"},
         {"kind": "plugin-self", "ref": "repo-standards@shinyaoguri#hooks/scripts/plan-gate-mark.sh"},
         {"kind": "plugin-self", "ref": "repo-standards@shinyaoguri#hooks/scripts/plan-pass.sh"}
@@ -171,8 +171,8 @@
       "why": "セッションの記憶はいつでも消える前提で、本体の記憶はそのマシンのその利用者にしか見えない",
       "rationale": ["claude/CLAUDE.md「全作業共通」の記録の 2 項目", "shinyaoguri/setup#246"],
       "means": [
-        {"kind": "doc", "ref": "claude/CLAUDE.md", "anchor": "セッションの記憶 (auto-memory 含む) はいつでもリセットされる前提"},
-        {"kind": "doc", "ref": "claude/CLAUDE.md", "anchor": "複数ステップの作業は着手時に計画を宣言し"}
+        {"kind": "doc", "ref": "agents/AGENTS.md", "anchor": "セッションの記憶はいつでもリセットされる前提"},
+        {"kind": "doc", "ref": "agents/AGENTS.md", "anchor": "複数ステップの作業は着手時に計画を宣言し"}
       ],
       "depends_on": [
         {"surface": "settings-key", "name": "autoMemoryDirectory", "stability": "documented"},
@@ -189,7 +189,7 @@
       "rationale": ["tasks/claude.yml 冒頭コメントの plan-record.sh の節", "claude/plan-record.sh の冒頭コメント"],
       "means": [
         {"kind": "self", "ref": "claude/plan-record.sh"},
-        {"kind": "doc", "ref": "claude/CLAUDE.md", "anchor": "着手時に立てたプランも置き場へ残す"}
+        {"kind": "doc", "ref": "agents/AGENTS.md", "anchor": "着手時に立てたプランも置き場へ残す"}
       ],
       "depends_on": [
         {"surface": "tool-name", "name": "ExitPlanMode", "stability": "documented"},
@@ -213,7 +213,7 @@
       "means": [
         {"kind": "native", "ref": "settings:attribution"},
         {"kind": "self", "ref": "claude/gh-comment-guard.sh"},
-        {"kind": "doc", "ref": "claude/CLAUDE.md", "anchor": "Issue / PR のコメントと新しく作る本文には、末尾に署名を付ける"}
+        {"kind": "doc", "ref": "agents/AGENTS.md", "anchor": "Issue / PR のコメントと新しく作る本文には、末尾に署名を付ける"}
       ],
       "depends_on": [
         {"surface": "settings-key", "name": "attribution", "stability": "documented"},
@@ -341,7 +341,7 @@
         {"kind": "external", "ref": "tasks/codex.yml", "anchor": "codex/hooks.json"},
         {"kind": "plugin-self", "ref": "repo-standards@shinyaoguri#hooks/scripts/stale-branch-sweep.sh"},
         {"kind": "plugin-self", "ref": "repo-standards@shinyaoguri#hooks/scripts/worktree-sweep.sh"},
-        {"kind": "doc", "ref": "claude/CLAUDE.md", "anchor": "ローカルブランチの掃除は Stop hook が"}
+        {"kind": "doc", "ref": "agents/AGENTS.md", "anchor": "ローカルブランチの掃除は Stop hook が"}
       ],
       "depends_on": [
         {"surface": "hook-event", "name": "Stop", "stability": "documented"},
@@ -461,7 +461,7 @@
         {"kind": "native", "ref": "settings:inputNeededNotifEnabled"},
         {"kind": "native", "ref": "settings:agentPushNotifEnabled"},
         {"kind": "native", "ref": "settings:skipWorkflowUsageWarning"},
-        {"kind": "doc", "ref": "claude/CLAUDE.md", "anchor": "応答・説明は日本語"}
+        {"kind": "doc", "ref": "agents/AGENTS.md", "anchor": "応答・説明は日本語"}
       ],
       "depends_on": [
         {"surface": "settings-key", "name": "language", "stability": "documented"},
@@ -521,7 +521,7 @@
       "rationale": ["claude/CLAUDE.md「ソフトウェア開発」の着手印の項"],
       "means": [
         {"kind": "plugin-self", "ref": "repo-standards@shinyaoguri#skills/next-task"},
-        {"kind": "doc", "ref": "claude/CLAUDE.md", "anchor": "着手した Issue には `status: in progress` を付け"}
+        {"kind": "doc", "ref": "agents/AGENTS.md", "anchor": "着手した Issue には `status: in progress` を付け"}
       ],
       "depends_on": [
         {"surface": "skill-spec", "name": "allowed-tools", "stability": "documented"},
@@ -540,7 +540,7 @@
       "rationale": ["claude/CLAUDE.md「ソフトウェア開発」の 1 PR = 1 関心事の項"],
       "means": [
         {"kind": "plugin-self", "ref": "repo-standards@shinyaoguri#skills/report-issue"},
-        {"kind": "doc", "ref": "claude/CLAUDE.md", "anchor": "本題以外のバグ・改善に気付いたら直接修正せず"}
+        {"kind": "doc", "ref": "agents/AGENTS.md", "anchor": "本題以外のバグ・改善に気付いたら直接修正せず"}
       ],
       "depends_on": [
         {"surface": "skill-spec", "name": "allowed-tools", "stability": "documented"},
@@ -557,7 +557,7 @@
       "means": [
         {"kind": "plugin-self", "ref": "repo-standards@shinyaoguri#skills/gyazo-capture"},
         {"kind": "external", "ref": "tasks/claude.yml", "anchor": "Register Gyazo MCP server for Claude Code"},
-        {"kind": "doc", "ref": "claude/CLAUDE.md", "anchor": "Gyazo へ上げて URL を貼る"}
+        {"kind": "doc", "ref": "agents/AGENTS.md", "anchor": "Gyazo へ上げて URL を貼る"}
       ],
       "depends_on": [
         {"surface": "cli", "name": "claude mcp add", "stability": "documented"},
@@ -574,7 +574,7 @@
       "means": [
         {"kind": "self", "ref": "bin/secret-read"},
         {"kind": "self", "ref": "bin/cosense"},
-        {"kind": "doc", "ref": "claude/CLAUDE.md", "anchor": "`op read` ではなく `secret-read <役割>` で読む"}
+        {"kind": "doc", "ref": "agents/AGENTS.md", "anchor": "`op read` ではなく `secret-read <役割>` で読む"}
       ],
       "depends_on": [
         {"surface": "harness-behavior", "name": "フックと scheduled task は非対話で走り、承認プロンプトに応えられない", "stability": "undocumented"},
@@ -674,6 +674,28 @@
       ],
       "verify": ["none: 検証は claude-plugins 側の scripts/test-sv-merge-guard.sh"],
       "sunset": "学生リポの指導をしなくなったら、または本体に「このセッションでは PR をマージしない」を宣言できる設定が入ったら"
+    },
+    {
+      "id": "shared-agent-instructions",
+      "intent": "全エージェント共通の規約を 1 か所で持ち、Claude と Codex にはそれぞれ固有の差分だけを足して渡す",
+      "why": "規約の大半はツールに依らないのに Claude 専用のファイルにしか無く、Codex にはグローバルな指示が何も届いていなかった",
+      "rationale": ["shinyaoguri/setup#347", "bin/agents-md-build の冒頭コメント", "claude/tests/agents_md_test.py の冒頭コメント"],
+      "means": [
+        {"kind": "doc", "ref": "agents/AGENTS.md", "anchor": "どのコーディングエージェントにも共通する個人規約"},
+        {"kind": "doc", "ref": "claude/CLAUDE.md", "anchor": "@~/.claude/AGENTS.md"},
+        {"kind": "self", "ref": "bin/agents-md-build"},
+        {"kind": "self", "ref": "codex/AGENTS.codex.md"},
+        {"kind": "self", "ref": "codex/AGENTS.md"},
+        {"kind": "external", "ref": "tasks/claude.yml", "anchor": "agents/AGENTS.md"},
+        {"kind": "external", "ref": "tasks/codex.yml", "anchor": "codex/AGENTS.md"}
+      ],
+      "depends_on": [
+        {"surface": "file-format", "name": "CLAUDE.md の @path 取り込み (~ を展開し 4 ホップまで)", "stability": "documented"},
+        {"surface": "harness-behavior", "name": "Claude Code はユーザー層の ~/.claude/AGENTS.md を自分では読まない", "stability": "undocumented"},
+        {"surface": "harness-behavior", "name": "Codex は $CODEX_HOME/AGENTS.md を 1 本だけ読み、取り込み構文を持たない (project_doc_max_bytes 既定 32 KiB)", "stability": "documented"}
+      ],
+      "verify": ["claude/tests/agents_md_test.py"],
+      "sunset": "Claude と Codex が同じユーザー層の指示ファイルをネイティブに読むようになったら、bin/agents-md-build と codex/AGENTS.md の生成をやめて共通部分を直接配る"
     },
     {
       "id": "wish-hook-contract-against-real-claude",
