@@ -147,6 +147,30 @@
     force: true
   loop: "{{ claude_config_files }}"
 
+# 全エージェント共通の規約 (agents/AGENTS.md) を ~/.claude/AGENTS.md へ置く (setup#347)。
+# Claude Code はユーザー層の AGENTS.md を自分では読まないので、CLAUDE.md の
+# `@~/.claude/AGENTS.md` がこのリンク越しに取り込む。実体が claude/ の外にあるので
+# claude_config_files とは別に張る (Codex 側は tasks/codex.yml が同じ共通部分を配る)。
+- name: Check existing global AGENTS.md
+  ansible.builtin.stat:
+    path: "{{ ansible_facts['env']['HOME'] }}/.claude/AGENTS.md"
+  register: claude_agents_md_stat
+
+- name: Back up existing global AGENTS.md if it is a regular file
+  ansible.builtin.copy:
+    src: "{{ ansible_facts['env']['HOME'] }}/.claude/AGENTS.md"
+    dest: "{{ ansible_facts['env']['HOME'] }}/.claude/AGENTS.md.bak-{{ ansible_facts['date_time']['date'] }}"
+    remote_src: true
+    mode: preserve
+  when: claude_agents_md_stat.stat.exists and not claude_agents_md_stat.stat.islnk
+
+- name: Create symlink for the shared global AGENTS.md
+  ansible.builtin.file:
+    src: "{{ playbook_dir }}/agents/AGENTS.md"
+    dest: "{{ ansible_facts['env']['HOME'] }}/.claude/AGENTS.md"
+    state: link
+    force: true
+
 # Claude Code を一度も動かしていない環境でも RunCat へ登録できるよう、空のカードを置く。
 # スクリプト側が「既にあるカードは触らない」ので、走らせ直しても中身は消えない。
 - name: Seed RunCat metrics cards so they can be registered in RunCat

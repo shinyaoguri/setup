@@ -1,7 +1,7 @@
 ---
 # Codex のグローバル設定のうち、setup が持つもののリンク (issue #297)。
 #
-# 持つのは hooks.json だけ。~/.codex/config.toml は Codex アプリが自分で書き換える実ファイル
+# 持つのは hooks.json と AGENTS.md (グローバル指示。末尾の節) だけ。~/.codex/config.toml は Codex アプリが自分で書き換える実ファイル
 # (projects・desktop・MCP) なので、リンクや差し込みで管理すると奪い合いになる。Codex は各設定層で
 # config.toml と並べて hooks.json も読むので、フックだけを別ファイルで持てばこれを避けられる。
 #
@@ -46,5 +46,28 @@
   ansible.builtin.file:
     src: "{{ playbook_dir }}/codex/hooks.json"
     dest: "{{ ansible_facts['env']['HOME'] }}/.codex/hooks.json"
+    state: link
+    force: true
+
+# グローバル指示 (setup#347)。Codex の AGENTS.md には取り込み構文が無いので、共通部分
+# (agents/AGENTS.md) と Codex 固有の差分 (codex/AGENTS.codex.md) を bin/agents-md-build が
+# 連結した生成物 codex/AGENTS.md を張る。鮮度は claude/tests/agents_md_test.py が CI で見る。
+- name: Check existing Codex AGENTS.md
+  ansible.builtin.stat:
+    path: "{{ ansible_facts['env']['HOME'] }}/.codex/AGENTS.md"
+  register: codex_agents_md_stat
+
+- name: Back up existing Codex AGENTS.md if it is a regular file
+  ansible.builtin.copy:
+    src: "{{ ansible_facts['env']['HOME'] }}/.codex/AGENTS.md"
+    dest: "{{ ansible_facts['env']['HOME'] }}/.codex/AGENTS.md.bak-{{ ansible_facts['date_time']['date'] }}"
+    remote_src: true
+    mode: preserve
+  when: codex_agents_md_stat.stat.exists and not codex_agents_md_stat.stat.islnk
+
+- name: Create symlink for Codex AGENTS.md
+  ansible.builtin.file:
+    src: "{{ playbook_dir }}/codex/AGENTS.md"
+    dest: "{{ ansible_facts['env']['HOME'] }}/.codex/AGENTS.md"
     state: link
     force: true

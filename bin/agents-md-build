@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Codex のグローバル指示 codex/AGENTS.md を組み立てる (setup#347)。
+
+全エージェント共通の規約 (agents/AGENTS.md) と Codex 固有の差分 (codex/AGENTS.codex.md) を
+連結して codex/AGENTS.md へ書く。Claude Code は CLAUDE.md から `@~/.claude/AGENTS.md` で
+共通部分を取り込めるが、Codex の AGENTS.md には取り込み構文が無く、ユーザー層では
+`$CODEX_HOME/AGENTS.md` を 1 本だけ読む。だから Codex の分だけは連結した生成物をコミットし、
+tasks/codex.yml が ~/.codex/AGENTS.md へリンクする (main に入った時点で反映される)。
+
+    bin/agents-md-build          # 組み立てて書く
+    bin/agents-md-build --check  # 生成物が古ければ差分を出して 1 で終わる (CI はこちら)
+"""
+
+import difflib
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+SOURCES = [REPO / "agents" / "AGENTS.md", REPO / "codex" / "AGENTS.codex.md"]
+OUTPUT = REPO / "codex" / "AGENTS.md"
+
+HEADER = (
+    "<!-- 生成物。直接編集しない: agents/AGENTS.md (共通) と codex/AGENTS.codex.md (Codex 固有) を直して\n"
+    "     bin/agents-md-build を流す。鮮度は claude/tests/agents_md_test.py が CI で見る -->\n"
+)
+
+
+def build(sources=SOURCES):
+    parts = [HEADER]
+    for source in sources:
+        parts.append(source.read_text().strip("\n") + "\n")
+    return "\n".join(parts)
+
+
+def main(argv):
+    expected = build()
+    if "--check" in argv:
+        current = OUTPUT.read_text() if OUTPUT.exists() else ""
+        if current == expected:
+            return 0
+        sys.stdout.writelines(difflib.unified_diff(
+            current.splitlines(keepends=True), expected.splitlines(keepends=True),
+            "codex/AGENTS.md (コミット済み)", "codex/AGENTS.md (組み立て直した結果)",
+        ))
+        print("codex/AGENTS.md が古い。bin/agents-md-build を流してコミットする", file=sys.stderr)
+        return 1
+    OUTPUT.write_text(expected)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

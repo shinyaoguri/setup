@@ -15,7 +15,10 @@ macOS の環境構築 (Ansible) と、Claude Code のグローバル設定の実
 - `vars/packages.yml` — インストール対象のパッケージ一覧。`*_required` は無条件に入れる土台
   (無いと playbook か鍵まわりが成立しないもの)、`*_optional` は `sillicon_mac_setup.zsh` が
   fzf で選ばせるもの。required へ足すのは「無いと壊れる」ことを言えるときだけ
+- `agents/AGENTS.md` — 全エージェント共通のグローバル規約の正本。Claude には `~/.claude/AGENTS.md`
+  (`claude/CLAUDE.md` が `@` で取り込む)、Codex には生成物 `codex/AGENTS.md` の一部として届く
 - `claude/` — Claude Code のグローバル設定の実体。`tasks/claude.yml` が `~/.claude/` へ symlink する
+- `codex/` — Codex のグローバル設定のうち setup が持つもの (`hooks.json`・`AGENTS.md`)。`tasks/codex.yml` が `~/.codex/` へ symlink する
 - `zshrc` / `zshenv` / `zprofile` — `~/.zshrc` などの実体 (`tasks/zshrc.yml` が symlink する)。
   対話シェル向けは zshrc、非対話シェル (hook・cron) にも要るものは zshenv、zprofile は
   ログインシェルで path_helper が並べ替えた PATH を戻すだけ
@@ -47,6 +50,13 @@ python3 claude/tests/runcat_metrics_test.py
   拒否されて作業が止まる。Stop・PostToolUse・statusLine は本体の既定どおり fail-open のまま
   無音で外れる)。`tasks/claude.yml` と `tasks/zshrc.yml` は
   worktree からの実行を先頭で止める (#209)。分かったうえで流すときは `-e allow_worktree_source=true`
+- **グローバル規約は「共通 + エージェントごとの差分」で持つ** (setup#347)。どのエージェントにも
+  成り立つことは `agents/AGENTS.md`、Claude の仕組み (フック・auto mode・スキル・道具名) に触れるものは
+  `claude/CLAUDE.md`、Codex 固有は `codex/AGENTS.codex.md` へ書く。原則と強制の仕組みが組になっている
+  規約は、原則を共通へ・「このエージェントではこう強制される」を個別へ分ける。Codex の AGENTS.md には
+  取り込み構文が無いので、**共通か Codex 固有を直したら `bin/agents-md-build` で `codex/AGENTS.md` を
+  組み立て直してコミットする**。生成し忘れ・共通への固有語の混入・共通と個別の重複は
+  `claude/tests/agents_md_test.py` が CI で落とす (固有語の一覧は同ファイルの `TOOL_SPECIFIC_TERMS`)
 - `claude/` にスクリプトを足したら `tasks/claude.yml` の `claude_config_files` にも足す。
   忘れると配布されず、`settings.json` から参照しても動かない
 - **`claude/intents.json` は「Claude まわりで何をしたいか」の台帳で、手段はその下に交換可能なものとして
