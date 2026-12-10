@@ -209,7 +209,7 @@ class DeclaredDependencyTest(unittest.TestCase):
     def test_gh_is_declared_as_required(self):
         """配っているフックが `gh` を打つ (issue #200)。
 
-        plan-record.sh は PR / Issue へプランを投稿し、gh-comment-guard.sh と term-guard.sh は
+        plan-record.sh は PR / Issue へプランを投稿し、gh-comment-guard.sh は
         gh のコマンドを検査する。グローバル CLAUDE.md の運用 (Issue・PR を置き場にする) と
         README 手順 3 の `gh auth refresh` も gh が前提。macOS は gh を同梱していないので、
         宣言が無いと新しいマシンで配った設定がそのまま動かない。
