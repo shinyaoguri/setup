@@ -48,13 +48,6 @@
 # 規約 (claude/CLAUDE.md) の仕事で、ここは付け忘れを差し戻すだけ — PreToolUse はツール入力を
 # 書き換えられないため。テストは claude/tests/gh_comment_guard_test.py
 #
-# term-guard.sh は世代交代したリポジトリの公開面 (push されるコミット・gh の投稿本文) に
-# 旧世界の語が出ていくのを止める PreToolUse フック。「どのリポで・どの語を禁じるか」という
-# ルール自体が新旧の対応関係を明かす機微情報なので、機構 (このリポ・汎用) とルール
-# (ローカル管理外の ~/.claude/term-guard.d/*.rules。正本は各プロジェクトの private リポ) を
-# 分離する。ルールが 1 件も無いマシンでは無音。呼び出し口は settings.json の hooks、
-# テストは claude/tests/term_guard_test.py (issue #121)
-#
 # wait-deadline-guard.sh は外の状態を待つポーリングループ (while / until + sleep) に
 # 期限が付いているかを見る PreToolUse フック。フォアグラウンドの Bash は harness が
 # 上限で殺すが、run_in_background には上限が無く、停止条件が永久に真にならないと
@@ -109,7 +102,6 @@
       - automode-guard.py
       - plan-record.sh
       - gh-comment-guard.sh
-      - term-guard.sh
       - wait-deadline-guard.sh
       - update-branch-guard.py
       - signal-guard.py

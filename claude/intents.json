@@ -226,22 +226,6 @@
       "gap": "署名を付けるのは規約 (文書) の仕事で、フックは付け忘れを差し戻すだけなので 1 往復の無駄が出る。updatedInput で自動で付けられると docs で確かめた (shinyaoguri/setup#248)。2.1.300 で updatedInput が Claude 自身の入力と同じ検証を通るようになり、2.1.326 で複数のフックが答えたときも書き換えが保たれるようになったので、移す土台は揃った。差し戻しの文面が CLAUDE.md を正本として指すため、CLAUDE.md 側を削るときは指し合いを解く (shinyaoguri/setup#263)"
     },
     {
-      "id": "public-surface-terms",
-      "intent": "世代交代したリポジトリの公開面 (push するコミット・gh の投稿本文) に旧世界の語を出さない",
-      "why": "どの語を禁じるかというルール自体が機微情報なので、公開リポジトリには置けず機構とルールを分ける必要がある",
-      "rationale": ["tasks/claude.yml 冒頭コメントの term-guard.sh の節", "shinyaoguri/setup#121"],
-      "means": [
-        {"kind": "self", "ref": "claude/term-guard.sh"}
-      ],
-      "depends_on": [
-        {"surface": "hook-event", "name": "PreToolUse", "stability": "documented"},
-        {"surface": "hook-output", "name": "permissionDecision", "stability": "documented"}
-      ],
-      "verify": ["claude/tests/term_guard_test.py"],
-      "sunset": "リポジトリの外で管理する禁止語ルールを push / 投稿の前に当てる口が、本体か GitHub 側に入ったら",
-      "gap": "フックが fail-open で、スクリプトが落ちると無音で素通りする (shinyaoguri/setup#335)。スキルの埋め込みシェルコマンドでは PreToolUse が発火せず検査が届かない (shinyaoguri/setup#336)"
-    },
-    {
       "id": "bounded-waits",
       "intent": "外の状態を待つループには必ず期限を付けさせ、セッションが終わるまで残る待ちを作らない",
       "why": "停止条件が永久に真にならないポーリングがバックグラウンドで 1 時間 7 分残った (#136)",
