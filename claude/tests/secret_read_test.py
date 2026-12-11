@@ -365,42 +365,72 @@ class SecretReadTestCase(unittest.TestCase):
         self.assertEqual(first.stdout, secret + "\n")
         self.assertEqual(second.stdout, secret + "\n", "キャッシュ往復で値が変わった")
 
-    def test_長い複数行の値も壊さず往復する(self):
-        # 上のケースは値が短く、base64 が 1 行に収まってしまうので、折り返しの事故を
-        # 素通しする。秘密鍵のような長い値では base64 が 76 文字ごとに折り返され、
-        # security(1) は 1 行目だけをパスワードとして読むため、黙って切り詰められる。
-        # 実際に GitHub App の秘密鍵 (1678 バイト) がヘッダ行だけになった
+    # --- 長い値 ---
+    #
+    # security(1) は stdin から読む値を 128 文字で黙って切る。以前は長い値を断片に分けて
+    # 預けていたが、読み書きが原子的でなく、ローテートの瞬間に読むと新旧の断片が混ざった
+    # 値を返しえた (issue #216)。いまは分割せず、収まらない値はキャッシュしない。
+    # 預ける文字列は "<10 桁の時刻>:<base64>" なので、収まる値は 87 バイトまで。
+
+    def test_上限に収まる最長の値はキャッシュして往復する(self):
+        secret = "x" * 87  # base64 で 116 文字 → 預ける文字列は 127 文字
+        self.set_op_value(secret)
+        first = self.run_script(ROLE)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(first.stderr, "")
+        cached = self.run_script(ROLE, with_op=False)
+        self.assertEqual(cached.stdout, secret + "\n", "キャッシュ往復で値が変わった")
+        self.assertEqual(len(self.cached_entries()), 1)
+
+    def test_上限を超える値はキャッシュせず理由を言う(self):
+        """切り詰めた値や断片を残さない。値そのものは op から取れているので返す。
+
+        秘密鍵のような長い値では、以前 base64 の折り返しで黙って切り詰められ、
+        GitHub App の秘密鍵 (1678 バイト) がヘッダ行だけになったことがある。
+        """
         body = "\n".join("MIIEpQIBAAKCAQEAuSODvgDARc6Vjq0xKiX3B1kF3erBJ5V+OwY0R" for _ in range(26))
         secret = f"-----BEGIN RSA PRIVATE KEY-----\n{body}\n-----END RSA PRIVATE KEY-----"
         self.set_op_value(secret)
-        self.run_script(ROLE)
+        result = self.run_script(ROLE)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, secret + "\n")
+        self.assertIn("長すぎ", result.stderr)
+        self.assertNotIn("MIIEpQ", result.stderr, "エラー文に値が出ている")
+        self.assertEqual(self.cached_entries(), [], "上限を超える値を Keychain に残している")
+
+        # キャッシュが無いので、op が無ければ読めない (切り詰めた値を返さない)
         cached = self.run_script(ROLE, with_op=False)
-        self.assertEqual(
-            cached.stdout,
-            secret + "\n",
-            f"キャッシュ往復で値が変わった ({len(cached.stdout)} バイトになった)",
-        )
+        self.assertNotEqual(cached.returncode, 0)
+        self.assertEqual(cached.stdout, "")
 
-    def test_長い値から短い値へ変わっても古い分割が残らない(self):
-        """分割数が減ったときの掃除。値を書き切ってから余分を消す順でも効くこと。
+    def test_上限を1バイトでも超える値はキャッシュしない(self):
+        self.set_op_value("x" * 88)  # base64 で 120 文字 → 預ける文字列は 131 文字
+        result = self.run_script(ROLE)
+        self.assertEqual(result.stdout, "x" * 88 + "\n")
+        self.assertIn("長すぎ", result.stderr)
+        self.assertEqual(self.cached_entries(), [])
 
-        古い実体が居座ると、読み出しが混ざった値を組み立てる余地が残る。
-        """
-        body = "\n".join("MIIEpQIBAAKCAQEAuSODvgDARc6Vjq0xKiX3B1kF3erBJ5V+OwY0R" for _ in range(26))
-        self.set_op_value(f"-----BEGIN RSA PRIVATE KEY-----\n{body}\n-----END RSA PRIVATE KEY-----")
-        self.run_script(ROLE)
-        chunked = self.cached_entries()
-        self.assertGreater(len(chunked), 1, "分割されていない (前提が崩れた)")
+    def test_分割していた頃の項目は読まずに取り直して上書きする(self):
+        """断片を連結して返すと、混ざった値を返しうる経路が残る (issue #216)。"""
+        encoded = base64.b64encode(b"chunked-old-token").decode()
+        self.cache_path(ROLE).write_text(f"{int(time.time())}:@2")
+        self.keychain_path(f"secret-read/{ROLE}#1").write_text(encoded[:12])
+        self.keychain_path(f"secret-read/{ROLE}#2").write_text(encoded[12:])
+        self.set_op_value("rotated-token")
 
-        self.set_op_value("short-token")
-        self.run_script("--refresh", ROLE)
+        result = self.run_script(ROLE)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "rotated-token\n")
+        self.assertNotIn(":@", self.cache_path(ROLE).read_text(), "新形式へ上書きされていない")
 
-        cached = self.run_script(ROLE, with_op=False)
-        self.assertEqual(cached.stdout, "short-token\n")
-        self.assertEqual(
-            len(self.cached_entries()), 1,
-            "分割数が減ったのに古い実体が残っている",
-        )
+    def test_warm_は上限を超える役割を取れなかった側に数える(self):
+        self.set_op_value("x" * 200)
+        result = self.run_script("--warm")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(ROLE, result.stdout)
+        self.assertIn("長すぎ", result.stderr)
+        self.assertNotIn("x" * 20, result.stdout + result.stderr, "--warm が値を漏らしている")
+        self.assertEqual(self.cached_entries(), [])
 
     # --- キャッシュしてはいけない参照 ---
 
