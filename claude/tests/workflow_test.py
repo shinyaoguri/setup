@@ -23,6 +23,11 @@ from hookenv import clean_env
 
 REPO = Path(__file__).resolve().parent.parent.parent
 WORKFLOWS = REPO / ".github" / "workflows"
+
+# 共通の核の検査だけは @main で呼ぶ (claude-plugins の ADR 0259)。固定すると、検査を直すたびに
+# 全リポの PR が要る。main が保護された自分のリポで、渡すトークンも読み取りだけなので許す。
+# 完全一致で比べる — 同じリポの別の workflow や別の参照まで通さない
+CORE_CHECK = "shinyaoguri/claude-plugins/.github/workflows/repo-core.yml@main"
 DEPENDABOT = REPO / ".github" / "dependabot.yml"
 
 
@@ -208,6 +213,8 @@ class ActionFreshnessTest(unittest.TestCase):
                 ref, rest = match.groups()
                 if ref.startswith("./"):
                     continue   # リポジトリ内の action は同じ commit で走る
+                if ref == CORE_CHECK:
+                    continue
                 if not re.search(r"@[0-9a-f]{40}$", ref):
                     loose.append(f"{path.name}: {ref} (commit の SHA で固定されていない)")
                 elif not re.search(r"#\s*v\d+\.\d+\.\d+", rest):
