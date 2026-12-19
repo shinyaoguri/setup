@@ -503,7 +503,7 @@
       "id": "parallel-session-task-pick",
       "intent": "同じリポジトリで並行する他のセッションと重ならない作業を選んで着手する",
       "why": "着手が push まで GitHub 側から見えないと、複数のセッションが同じ Issue や同じファイルを触る",
-      "rationale": ["claude/CLAUDE.md「ソフトウェア開発」の着手印の項"],
+      "rationale": ["AGENTS.md「共通の核」の 5"],
       "means": [
         {"kind": "plugin-self", "ref": "repo-standards@shinyaoguri#skills/next-task"},
         {"kind": "doc", "ref": "agents/AGENTS.md", "anchor": "着手した Issue には `status: in progress` を付け"}
@@ -520,12 +520,12 @@
     },
     {
       "id": "out-of-scope-issue-filing",
-      "intent": "本題の外で気付いた不具合と改善案は、その場で直さず適切なリポジトリへ起票する",
-      "why": "1 PR = 1 関心事を保ちつつ、気付きをチャットに書き捨てて失わないため",
-      "rationale": ["claude/CLAUDE.md「ソフトウェア開発」の 1 PR = 1 関心事の項"],
+      "intent": "本題と根本原因が違う不具合と改善案は、その場で直さず適切なリポジトリへ起票する",
+      "why": "1 つの PR を 1 つの説明で筋が通る範囲に保ちつつ、気付きをチャットに書き捨てて失わないため",
+      "rationale": ["AGENTS.md「共通の核」の 4"],
       "means": [
         {"kind": "plugin-self", "ref": "repo-standards@shinyaoguri#skills/report-issue"},
-        {"kind": "doc", "ref": "agents/AGENTS.md", "anchor": "本題以外のバグ・改善に気付いたら直接修正せず"}
+        {"kind": "doc", "ref": "agents/AGENTS.md", "anchor": "途中で見つけた問題は、根本原因が同じなら同じ PR で直し、違えば重複を見てから起票する"}
       ],
       "depends_on": [
         {"surface": "skill-spec", "name": "allowed-tools", "stability": "documented"},
