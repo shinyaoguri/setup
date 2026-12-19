@@ -16,6 +16,18 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|mcp__codex_apps__github_(create_issue|create_pull_request|add_comment_to_issue|reply_to_review_comment|add_review_to_pr))$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "config=$(/bin/realpath \"$HOME/.codex/hooks.json\") && exec /usr/bin/python3 -I \"${config%/*}/gh-comment-guard.py\"",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }

@@ -1,12 +1,12 @@
 ---
 # Codex のグローバル設定のうち、setup が持つもののリンク (issue #297)。
 #
-# 持つのは hooks.json と AGENTS.md (グローバル指示。末尾の節) だけ。~/.codex/config.toml は Codex アプリが自分で書き換える実ファイル
+# リンクは hooks.json と AGENTS.md (グローバル指示。末尾の節) の 2 本。~/.codex/config.toml は Codex アプリが自分で書き換える実ファイル
 # (projects・desktop・MCP) なので、リンクや差し込みで管理すると奪い合いになる。Codex は各設定層で
 # config.toml と並べて hooks.json も読むので、フックだけを別ファイルで持てばこれを避けられる。
 #
-# 中身は claude/settings.json の Stop hook と同じ `git gone-clean` の 1 行で、役目を終えた
-# ローカルブランチを Codex のセッションでも片付ける (判定の中身は tasks/git.yml の gone の節)。
+# Stop はブランチと worktree を掃除する。PreToolUse は GitHub 投稿の署名を検査する (#354)。
+# hooks.json のリンク先と同じディレクトリから gh-comment-guard.py を呼ぶので、追加のリンクは不要。
 #
 # ユーザー層のフックも、Codex 側で一度信頼しないと発火しない (`/hooks`。内容のハッシュで判定するので、
 # 中身を変えたら信頼し直す)。信頼は製品の操作なので playbook では行わない。
