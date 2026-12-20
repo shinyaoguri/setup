@@ -5,8 +5,9 @@
 # (projects・desktop・MCP) なので、リンクや差し込みで管理すると奪い合いになる。Codex は各設定層で
 # config.toml と並べて hooks.json も読むので、フックだけを別ファイルで持てばこれを避けられる。
 #
-# Stop はブランチと worktree を掃除する。PreToolUse は GitHub 投稿の署名を検査する (#354)。
-# hooks.json のリンク先と同じディレクトリから gh-comment-guard.py を呼ぶので、追加のリンクは不要。
+# Stop はブランチと worktree を掃除する。PreToolUse は GitHub 投稿の署名を検査し (#354)、
+# 破壊的な git 操作と秘密の出力を claude/ のガードで判定する (#361。claude-guard.py が出力を読み替える)。
+# どれも hooks.json のリンク先と同じディレクトリから呼ぶので、追加のリンクは不要。
 #
 # ユーザー層のフックも、Codex 側で一度信頼しないと発火しない (`/hooks`。内容のハッシュで判定するので、
 # 中身を変えたら信頼し直す)。信頼は製品の操作なので playbook では行わない。

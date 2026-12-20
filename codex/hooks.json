@@ -27,6 +27,21 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "config=$(/bin/realpath \"$HOME/.codex/hooks.json\") && exec /usr/bin/python3 -I \"${config%/*}/claude-guard.py\" git-safety-guard.sh",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "config=$(/bin/realpath \"$HOME/.codex/hooks.json\") && exec /usr/bin/python3 -I \"${config%/*}/claude-guard.py\" secret-output-guard.py",
+            "timeout": 30
+          }
+        ]
       }
     ]
   }
