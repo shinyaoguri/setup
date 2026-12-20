@@ -12,6 +12,8 @@
       "rationale": ["shinyaoguri/setup#148", "shinyaoguri/setup#142", "claude/git-safety-guard.sh の冒頭コメント"],
       "means": [
         {"kind": "self", "ref": "claude/git-safety-guard.sh"},
+        {"kind": "self", "ref": "codex/claude-guard.py"},
+        {"kind": "self", "ref": "codex/hooks.json", "anchor": "git-safety-guard.sh"},
         {"kind": "native", "ref": "settings:permissions.ask"},
         {"kind": "doc", "ref": "claude/CLAUDE.md", "anchor": "フックが通した操作を改めて聞き直さない"}
       ],
@@ -22,9 +24,10 @@
         {"surface": "hook-output", "name": "permissionDecision", "stability": "documented"},
         {"surface": "hook-output", "name": "onFailure", "stability": "documented"},
         {"surface": "hook-event", "name": "PreSkillShellCommand", "stability": "documented"},
-        {"surface": "harness-behavior", "name": "Code Mode", "stability": "documented"}
+        {"surface": "harness-behavior", "name": "Code Mode", "stability": "documented"},
+        {"surface": "harness-behavior", "name": "Codex の PreToolUse は理由付きの deny だけを効かせ、ask と書き換えなしの allow・異常終了・時間切れではコマンドを実行する (codex-cli 0.171.0)", "stability": "documented"}
       ],
-      "verify": ["claude/tests/git_safety_guard_test.py"],
+      "verify": ["claude/tests/git_safety_guard_test.py", "claude/tests/codex_claude_guard_test.py"],
       "sunset": "本体の権限判定がリポジトリの状態を見て可逆な git 操作を自動で通すか、破棄の前に自動で退避を作るようになったら",
       "gap": "フックが fail-open で、スクリプトが落ちると無音で素通りする (onFailure: block で止められる。shinyaoguri/setup#335)。スキルの埋め込みシェルコマンドでは PreToolUse が発火せず検査が届かない (shinyaoguri/setup#336)"
     },
@@ -35,15 +38,18 @@
       "rationale": ["claude/git-safety-guard.sh の冒頭コメント"],
       "means": [
         {"kind": "self", "ref": "claude/git-safety-guard.sh"},
+        {"kind": "self", "ref": "codex/claude-guard.py"},
+        {"kind": "self", "ref": "codex/hooks.json", "anchor": "git-safety-guard.sh"},
         {"kind": "doc", "ref": "claude/CLAUDE.md", "anchor": "コミット混入は git-safety-guard フックが deny で強制ブロック"}
       ],
       "depends_on": [
         {"surface": "hook-event", "name": "PreToolUse", "stability": "documented"},
         {"surface": "hook-output", "name": "permissionDecision", "stability": "documented"},
         {"surface": "settings-key", "name": "sandbox.credentials", "stability": "documented"},
-        {"surface": "settings-key", "name": "denyRead", "stability": "documented"}
+        {"surface": "settings-key", "name": "denyRead", "stability": "documented"},
+        {"surface": "harness-behavior", "name": "Codex の PreToolUse は理由付きの deny だけを効かせ、ask と書き換えなしの allow・異常終了・時間切れではコマンドを実行する (codex-cli 0.171.0)", "stability": "documented"}
       ],
-      "verify": ["claude/tests/git_safety_guard_test.py", "claude/tests/gitignore_test.py"],
+      "verify": ["claude/tests/git_safety_guard_test.py", "claude/tests/gitignore_test.py", "claude/tests/codex_claude_guard_test.py"],
       "sunset": "本体がコミット対象の秘密検知を標準で持ち、検知時に確実に止めるようになったら",
       "gap": "フックが fail-open で、スクリプトが落ちると無音で素通りする (shinyaoguri/setup#335)"
     },
@@ -575,16 +581,19 @@
       "why": "出力はトランスクリプトに残り、モデルの文脈にも入る。一度出た秘密は発行し直すしかない",
       "rationale": ["shinyaoguri/setup#291", "claude/secret-output-guard.py の docstring"],
       "means": [
-        {"kind": "self", "ref": "claude/secret-output-guard.py"}
+        {"kind": "self", "ref": "claude/secret-output-guard.py"},
+        {"kind": "self", "ref": "codex/claude-guard.py"},
+        {"kind": "self", "ref": "codex/hooks.json", "anchor": "secret-output-guard.py"}
       ],
       "depends_on": [
         {"surface": "hook-event", "name": "PreToolUse", "stability": "documented"},
         {"surface": "tool-name", "name": "Bash", "stability": "documented"},
         {"surface": "hook-input", "name": "tool_input.command", "stability": "documented"},
         {"surface": "hook-output", "name": "permissionDecision", "stability": "documented"},
-        {"surface": "harness-behavior", "name": "Bash ツールのシェルは zsh で、MULTIOS が有効 (`cmd >/dev/null | x` は stdout を両方へ流す)", "stability": "undocumented"}
+        {"surface": "harness-behavior", "name": "Bash ツールのシェルは zsh で、MULTIOS が有効 (`cmd >/dev/null | x` は stdout を両方へ流す)", "stability": "undocumented"},
+        {"surface": "harness-behavior", "name": "Codex の PreToolUse は理由付きの deny だけを効かせ、ask と書き換えなしの allow・異常終了・時間切れではコマンドを実行する (codex-cli 0.171.0)", "stability": "documented"}
       ],
-      "verify": ["claude/tests/secret_output_guard_test.py"],
+      "verify": ["claude/tests/secret_output_guard_test.py", "claude/tests/codex_claude_guard_test.py"],
       "sunset": "本体が Bash ツールの出力から秘密を伏せる (登録した値を出力の前に隠す) ようになったら",
       "gap": "フックが fail-open で、スクリプトが落ちると無音で素通りする (shinyaoguri/setup#335)。スキルの埋め込みシェルコマンドでは PreToolUse が発火せず検査が届かない (shinyaoguri/setup#336)。Code Mode のスクリプトが呼ぶツールにも PostToolUse の updatedToolOutput しか口が無い"
     },
