@@ -9,7 +9,9 @@
 #
 # 使い方 (tasks/git.yml がエイリアスとして登録する):
 #   git wt-stale              消してよい worktree を一覧 (= git-wt-clean --list)
-#   git wt-clean              それを削除し、実体が消えた登録を prune する
+#   git wt-clean              それを削除し、実体が消えた登録を prune する。残した worktree の
+#                             古いビルド生成物も消し、1 日 1 回だけ他のリポジトリも巡回する
+#   --list-builds             消してよいビルドフォルダを一覧 (削除も巡回もしない)
 #   --days N                  最終活動からの日数の閾値 (既定 7)
 #   --merged-days M           仕事が畳まれた worktree の閾値 (既定 1。下の「畳まれた」)
 #
@@ -34,10 +36,25 @@
 # アプリが作った worktree (管理ディレクトリに claude-desktop-worktree がある) は、アプリが
 # 自分で再利用・回収するので、この近道に乗せず N 日のまま扱う
 #
+# 残す worktree のビルド生成物 (issue #363): 上の条件は仕事を守るために worktree ごと残すので、
+# 再生成できるものまで道連れで残る (手元で 250GB)。そこで、残す worktree からは SwiftPM の
+# ビルドフォルダの中身だけを消す。対象は git が無視していて workspace-state.json を持つもの。
+#   - 消すのは SwiftPM が作る名前だけ。同じ場所に置かれたテストログや計測結果は残す
+#   - 無活動は HEAD・logs/HEAD とビルドフォルダ内のファイルで見る (N 日)。index は見ない —
+#     `git status` で覗くだけで書き直され、消すのがいつまでも延びるため
+#   - メイン・呼び出し元・locked の worktree には触らない
+#
+# 巡回 (issue #363): 呼ばれたリポジトリしか見ないと、使わなくなったリポジトリほど掃除されない。
+# git config の wt-clean.sweepRoot (複数可。tasks/git.yml が置く) の直下のリポジトリを、
+# 1 日 1 回だけ同じ条件で掃除する。
+#
 # 削除は `git worktree remove` に --force 無しで任せる。上の判定をすり抜けても、
 # 変更や追跡外ファイルがあれば git 自身が断る (二重の安全側)。
 #
 # 終了コード: 0 = 正常 (消すものが無い場合も) / 64 = 使い方の誤り。
+
+# 判定の関数は each_worktree へ名前で渡して呼ぶ
+# shellcheck disable=SC2329,SC2317
 
 set -u
 
@@ -51,11 +68,14 @@ die() {
 }
 
 list=0
+sweep=1
 days=7
 merged_days=1
 while [ $# -gt 0 ]; do
   case "$1" in
-    --list) list=1 ;;
+    --list) list=worktrees ;;
+    --list-builds) list=builds ;;
+    --no-sweep) sweep=0 ;; # 巡回先で自分を呼ぶときに使う (巡回が巡回を呼ばない)
     --days) shift; days=${1-} ;;
     --days=*) days=${1#--days=} ;;
     --merged-days) shift; merged_days=${1-} ;;
@@ -71,6 +91,11 @@ esac
 case "$merged_days" in
   ''|*[!0-9]*) die "--merged-days には 0 以上の整数を渡す: '$merged_days'" ;;
 esac
+
+# `!` エイリアスを worktree の中から呼ぶと、git は GIT_DIR をその worktree に固定して渡す。
+# 残っていると下の `git -C <他の worktree>` がどれも呼び出し元の状態を答える
+# shellcheck disable=SC2046  # 変数名の並びなので分割させる
+unset $(git rev-parse --local-env-vars)
 
 git rev-parse --git-dir >/dev/null 2>&1 || die "git リポジトリの中で実行する"
 
@@ -90,13 +115,14 @@ mtime() {
   stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0
 }
 
-# 最終活動 (秒)。管理ディレクトリの HEAD・index・logs/HEAD のうち最も新しいもの
+# 最終活動 (秒)。$1 の管理ディレクトリにある $2 以降のファイルのうち最も新しいもの
 last_activity() {
-  local admin latest=0 f t
-  admin=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || { echo "$now"; return; }
-  for f in "$admin/HEAD" "$admin/index" "$admin/logs/HEAD"; do
-    [ -e "$f" ] || continue
-    t=$(mtime "$f")
+  local admin latest=0 f t path=$1
+  shift
+  admin=$(git -C "$path" rev-parse --absolute-git-dir 2>/dev/null) || { echo "$now"; return; }
+  for f in "$@"; do
+    [ -e "$admin/$f" ] || continue
+    t=$(mtime "$admin/$f")
     [ "$t" -gt "$latest" ] && latest=$t
   done
   echo "$latest"
@@ -113,15 +139,22 @@ folded() {
   [ "$tree" = "$base_tree" ]
 }
 
-removable() {
-  local path=$1 head=$2 branch=$3 locked=$4 real st idle admin
+# 触ってよい worktree か。locked・実体なし (prune の持ち物)・呼び出し元を外す
+touchable() {
+  local path=$1 locked=$2 real
   [ "$locked" = 1 ] && return 1
-  [ -d "$path" ] || return 1 # 実体が無いものは prune の持ち物
+  [ -d "$path" ] || return 1
   real=$(cd "$path" && pwd -P) || return 1
   if [ -n "$here" ]; then
     case "$here/" in "$real/"*) return 1 ;; esac
   fi
-  idle=$((now - $(last_activity "$path")))
+  return 0
+}
+
+removable() {
+  local path=$1 head=$2 branch=$3 locked=$4 st idle admin
+  touchable "$path" "$locked" || return 1
+  idle=$((now - $(last_activity "$path" HEAD index logs/HEAD)))
   if [ "$idle" -lt "$threshold" ]; then
     [ "$idle" -ge "$merged_threshold" ] || return 1
     admin=$(git -C "$path" rev-parse --absolute-git-dir 2>/dev/null) || return 1
@@ -139,9 +172,48 @@ removable() {
   return 0
 }
 
-candidates() {
+print_removable() {
+  if removable "$@"; then printf '%s\n' "$1"; fi
+}
+
+# 消してよい SwiftPM のビルドフォルダを NUL 区切りで出す (条件は冒頭の「残す worktree の」)
+print_builds() {
+  local path=$1 locked=$4 dir build recent
+  touchable "$path" "$locked" || return 0
+  [ $((now - $(last_activity "$path" HEAD logs/HEAD))) -ge "$threshold" ] || return 0
+  # --directory は無視されたフォルダを中へ降りずに 1 行で出す (末尾が /)
+  git -C "$path" ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null |
+    while IFS= read -r -d '' dir; do
+      case "$dir" in */) ;; *) continue ;; esac
+      build=$path/${dir%/}
+      [ -f "$build/workspace-state.json" ] || continue
+      recent=$(find "$build" -type f -mmin "-$((days * 1440))" -print -quit 2>/dev/null) || continue
+      [ -z "$recent" ] && printf '%s\0' "$build"
+    done
+  return 0
+}
+
+# ビルドフォルダから SwiftPM が作るものだけを消す。目印の workspace-state.json は最後に消し、
+# 途中で止まっても次の回が続きから消せるようにする
+clean_build() {
+  local build=$1 name
+  for name in artifacts checkouts repositories prebuilts plugins index-build out debug release \
+    .buildSystem_debug .buildSystem_release manifest.pif build.db debug.yaml release.yaml \
+    plugin-tools.yaml CACHEDIR.TAG .lock; do
+    rm -rf "${build:?}/$name"
+  done
+  # ターゲットごとの出力先 (arm64-apple-macosx など)。一致しなければ綴りのまま渡って何も起きない
+  rm -rf "${build:?}"/arm64-apple-* "${build:?}"/x86_64-apple-* \
+    "${build:?}"/aarch64-*-linux-* "${build:?}"/x86_64-*-linux-*
+  rm -f "$build/workspace-state.json"
+  rmdir "$build" 2>/dev/null # 何か残っていれば消えない
+  echo "cleaned: $build"
+}
+
+# メイン以外の worktree それぞれについて、`$1 <path> <HEAD> <branch> <locked>` を呼ぶ
+each_worktree() {
   # porcelain の 1 ブロック = 1 worktree。先頭ブロックはメインなので読み飛ばす
-  local path='' head='' branch='' locked=0 first=1 line
+  local callback=$1 path='' head='' branch='' locked=0 first=1 line
   { git worktree list --porcelain; echo; } | while IFS= read -r line; do
     case "$line" in
       'worktree '*) path=${line#worktree } ;;
@@ -152,8 +224,8 @@ candidates() {
         if [ -n "$path" ]; then
           if [ "$first" = 1 ]; then
             first=0
-          elif removable "$path" "$head" "$branch" "$locked"; then
-            printf '%s\n' "$path"
+          else
+            "$callback" "$path" "$head" "$branch" "$locked"
           fi
         fi
         path='' head='' branch='' locked=0
@@ -162,13 +234,42 @@ candidates() {
   done
 }
 
-if [ "$list" = 1 ]; then
-  candidates
-  exit 0
-fi
+common_dir() {
+  (cd "$1" && cd "$(git rev-parse --git-common-dir)" && pwd -P) 2>/dev/null
+}
 
-candidates | while IFS= read -r path; do
+# wt-clean.sweepRoot の直下のリポジトリを 1 日 1 回だけ掃除する
+sweep_others() {
+  local self stamp root repo mine
+  [ -n "$(git config --get-all wt-clean.sweepRoot)" ] || return 0
+  stamp=${XDG_CACHE_HOME:-$HOME/.cache}/git-wt-clean/swept
+  [ -e "$stamp" ] && [ $((now - $(mtime "$stamp"))) -lt 86400 ] && return 0
+  # 先に印を付ける: Stop hook は並んで走るので、巡回を重ねない。付けられなければ巡回しない
+  # (毎ターン全リポジトリを見て回ることになる)
+  { mkdir -p "${stamp%/*}" && touch "$stamp"; } 2>/dev/null || return 0
+  self=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")
+  mine=$(common_dir .)
+  git config --type=path --get-all wt-clean.sweepRoot | while IFS= read -r root; do
+    for repo in "$root"/*/; do
+      [ -d "$repo.git" ] || continue
+      # いまのリポジトリは済んでいる。見直すと、呼び出し元の worktree を守る条件が外れる
+      [ "$(common_dir "$repo")" = "$mine" ] && continue
+      (cd "$repo" && "$self" --no-sweep --days "$days" --merged-days "$merged_days" </dev/null)
+    done
+  done
+}
+
+case "$list" in
+  worktrees) each_worktree print_removable; exit 0 ;;
+  builds) each_worktree print_builds | tr '\0' '\n'; exit 0 ;;
+esac
+
+each_worktree print_removable | while IFS= read -r path; do
   git worktree remove "$path" && echo "removed: $path"
 done
 git worktree prune
+each_worktree print_builds | while IFS= read -r -d '' build; do
+  clean_build "$build"
+done
+[ "$sweep" = 1 ] && sweep_others
 exit 0
