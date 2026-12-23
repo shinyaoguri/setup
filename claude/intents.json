@@ -319,7 +319,7 @@
       "id": "branch-worktree-hygiene",
       "intent": "役目を終えたローカルブランチと worktree を、情報を失わないと証明できるものだけ自動で片付ける",
       "why": "squash merge と worktree 分離の運用では、マージ済みのブランチと残骸 worktree が放っておくと溜まり続ける",
-      "rationale": ["shinyaoguri/claude-plugins:docs/decisions/0018-provable-branch-deletion.md", "tasks/git.yml の gone-clean の節", "tasks/codex.yml の冒頭 (Codex へ同じ Stop hook を配る。shinyaoguri/setup#297)", "bin/git-wt-clean の冒頭 (worktree の削除。ignore 済みのファイルだけは再生成できるものとして失ってよい側に倒す — 容量の大半がそこにあり、厳密に 1 ビットも失わない条件では一度も発火しないため。shinyaoguri/setup#319)"],
+      "rationale": ["shinyaoguri/claude-plugins:docs/decisions/0018-provable-branch-deletion.md", "tasks/git.yml の gone-clean の節", "tasks/codex.yml の冒頭 (Codex へ同じ Stop hook を配る。shinyaoguri/setup#297)", "bin/git-wt-clean の冒頭 (worktree の削除。ignore 済みのファイルだけは再生成できるものとして失ってよい側に倒す — 容量の大半がそこにあり、厳密に 1 ビットも失わない条件では一度も発火しないため。shinyaoguri/setup#319。残す worktree のビルド生成物と他のリポジトリの巡回は shinyaoguri/setup#363)"],
       "means": [
         {"kind": "native", "ref": "settings:hooks.Stop", "anchor": "git gone-clean"},
         {"kind": "external", "ref": "tasks/git.yml", "anchor": "gone-clean"},

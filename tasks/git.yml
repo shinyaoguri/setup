@@ -117,7 +117,8 @@
 # bin/ が通っている保証が無いため (ssh-key-check を絶対パスで呼ぶのと同じ理由)。
 #
 #   git wt-stale      # 消してよい worktree を一覧
-#   git wt-clean      # それを削除し、実体が消えた登録を prune
+#   git wt-clean      # それを削除し、実体が消えた登録を prune。残した worktree からも
+#                     # 古い SwiftPM のビルド生成物を消す (issue #363)
 - name: Add git alias `wt-stale` (list worktrees that can be removed without losing anything)
   community.general.git_config:
     name: alias.wt-stale
@@ -128,6 +129,15 @@
   community.general.git_config:
     name: alias.wt-clean
     value: "!{{ playbook_dir }}/bin/git-wt-clean"
+    scope: global
+
+# 呼ばれたリポジトリしか見ないと、使わなくなったリポジトリほど掃除されない (issue #363)。
+# ここの直下のリポジトリを、wt-clean が 1 日 1 回だけ巡回する。フックの引数でなく git config で
+# 渡すのは、Codex がフックの中身を変えるたびに信頼し直しを求めるため (tasks/codex.yml の冒頭)
+- name: Set the directory whose repositories `git wt-clean` sweeps once a day
+  community.general.git_config:
+    name: wt-clean.sweepRoot
+    value: "~/Repos"
     scope: global
 
 - name: Check the Secure Enclave key is usable for signing

@@ -4,6 +4,7 @@
 Stop hook が全リポジトリの全ターンで流すので、**消しても失うものが無い worktree だけを
 消す**ことを固定する。消す側 (clean・参照済み・無活動) と残す側 (変更あり・追跡外あり・
 locked・未参照のコミット・最近の活動・呼び出し元・メイン) を 1 件ずつ並べる。
+残す worktree から SwiftPM のビルド生成物だけを消すこと、1 日 1 回の巡回も見る (issue #363)。
 
     python3 claude/tests/git_wt_clean_test.py
 """
@@ -37,10 +38,11 @@ class GitWtCleanTest(unittest.TestCase):
         self.env = clean_env(
             GIT_CONFIG_GLOBAL=str(gitconfig), GIT_CONFIG_NOSYSTEM="1",
             GIT_CEILING_DIRECTORIES=str(self.root),
+            XDG_CACHE_HOME=str(self.root / "cache"),
         )
         self.main = self.root / "main"
         self.git("init", "-q", str(self.main), cwd=self.root)
-        (self.main / ".gitignore").write_text("build/\n")
+        (self.main / ".gitignore").write_text("build/\n.build*/\n")
         (self.main / "a.txt").write_text("a\n")
         self.git("add", ".")
         self.git("commit", "-qm", "init")
@@ -232,6 +234,164 @@ class GitWtCleanTest(unittest.TestCase):
         self.age(path)
         self.assertEqual(self.run_script().returncode, 0)
         self.assertTrue((path / "a.txt").exists())
+
+    # --- 呼び出し元の環境 -----------------------------------------------------
+
+    def test_alias_from_a_worktree_judges_each_worktree_by_itself(self):
+        """`!` エイリアスを worktree の中から呼ぶと、git は GIT_DIR をその worktree に
+        固定して渡す。引き継ぐと、どの worktree を見ても呼び出し元の状態が返る。"""
+        old = self.add("old", "--detach")
+        caller = self.add("caller", "--detach", old=False)
+        out = self.git("-c", f"alias.wt=!{SCRIPT} --list", "wt", cwd=caller)
+        self.assertEqual({Path(p).resolve() for p in out.splitlines()}, {old})
+
+    # --- 残す worktree のビルド生成物 (issue #363) ------------------------------
+
+    def orphan(self, name="orphan"):
+        """未参照のコミットを積んだ worktree。worktree ごとは消せない。"""
+        path = self.add(name, "--detach", old=False)
+        (path / "a.txt").write_text(name)
+        self.git("commit", "-qam", "only here", cwd=path)
+        self.age(path)
+        return path
+
+    def swift_build(self, parent, name=".build", when=OLD):
+        """SwiftPM が作るビルドフォルダの形。test-log.txt は SwiftPM のものではない。"""
+        build = parent / name
+        for d in ("checkouts/dep", "repositories", "out/Products/Debug", "arm64-apple-macosx/debug"):
+            (build / d).mkdir(parents=True)
+        for f in ("checkouts/dep/x.swift", "out/Products/Debug/app", "arm64-apple-macosx/debug/app",
+                  "workspace-state.json", "manifest.pif", "test-log.txt"):
+            (build / f).write_text("x")
+            os.utime(build / f, (when, when))
+        (build / "debug").symlink_to("out/Products/Debug")
+        return build
+
+    def builds(self, *args, cwd=None):
+        result = self.run_script("--list-builds", *args, cwd=cwd)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return {Path(p).resolve() for p in result.stdout.splitlines()}
+
+    def test_cleans_builds_of_a_kept_worktree_but_not_its_work(self):
+        path = self.orphan()
+        head = self.git("rev-parse", "HEAD", cwd=path)
+        build = self.swift_build(path)
+        self.assertEqual(self.builds(), {build})
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([p.name for p in build.iterdir()], ["test-log.txt"])
+        self.assertEqual(self.git("rev-parse", "HEAD", cwd=path), head)
+        self.assertEqual((path / "a.txt").read_text(), "orphan")
+        self.assertEqual(self.builds(), set())
+
+    def test_cleans_builds_of_a_worktree_with_uncommitted_changes(self):
+        path = self.add("dirty", "--detach")
+        (path / "a.txt").write_text("changed\n")
+        build = self.swift_build(path)
+        self.assertEqual(self.run_script().returncode, 0)
+        self.assertFalse((build / "out").exists())
+        self.assertEqual((path / "a.txt").read_text(), "changed\n")
+
+    def test_finds_nested_and_renamed_builds(self):
+        """サンプルごとの .build と、別名のビルドフォルダ (--scratch-path)。"""
+        path = self.orphan()
+        nested = path / "Examples" / "One Two"
+        nested.mkdir(parents=True)
+        (nested / "Package.swift").write_text("//")
+        self.assertEqual(
+            self.builds(), set(), "ビルドが無いのに挙げた")
+        expected = {self.swift_build(nested), self.swift_build(path, ".build-63")}
+        self.assertEqual(self.builds(), expected)
+
+    def test_status_does_not_postpone_the_build_cleanup(self):
+        """`git status` は index を書き直す。覗いただけで 7 日延びないよう、index は見ない。"""
+        path = self.orphan()
+        build = self.swift_build(path)
+        admin = Path(self.git("rev-parse", "--absolute-git-dir", cwd=path).strip())
+        os.utime(admin / "index")
+        self.assertEqual(self.builds(), {build})
+
+    def test_keeps_builds_that_are_not_swiftpm(self):
+        path = self.orphan()
+        (path / "build").mkdir()
+        (path / "build" / "out").mkdir()
+        self.assertEqual(self.builds(), set())
+
+    def test_keeps_builds_git_does_not_ignore(self):
+        path = self.orphan()
+        self.swift_build(path, "scratch")
+        self.assertEqual(self.builds(), set())
+
+    def test_keeps_recently_built(self):
+        """git の操作が無くても、ビルドしていれば使っている。"""
+        path = self.orphan()
+        self.swift_build(path, when=TWO_DAYS)
+        self.assertEqual(self.builds(), set())
+        self.assertEqual(len(self.builds("--days", "1")), 1)
+
+    def test_keeps_builds_of_recently_committed_worktree(self):
+        path = self.orphan()
+        self.swift_build(path)
+        self.age(path, time.time())
+        self.assertEqual(self.builds(), set())
+
+    def test_keeps_builds_of_locked_main_and_caller(self):
+        locked = self.orphan("locked")
+        self.git("worktree", "lock", str(locked))
+        caller = self.orphan("caller")
+        for path in (locked, caller, self.main):
+            self.swift_build(path)
+        self.assertEqual(self.builds(cwd=caller), set())
+
+    # --- 他のリポジトリの巡回 (issue #363) --------------------------------------
+
+    def other_repo(self):
+        """巡回先の root に別のリポジトリを置き、その古い worktree を返す。"""
+        root = self.root / "repos"
+        other = root / "other"
+        self.git("clone", "-q", str(self.main), str(other), cwd=self.root)
+        old = self.root / "other-old"
+        self.git("worktree", "add", "-q", "--detach", str(old), cwd=other)
+        self.age(old)
+        self.git("config", "--global", "wt-clean.sweepRoot", str(root))
+        return old
+
+    def test_sweeps_other_repositories_under_the_root(self):
+        old = self.other_repo()
+        self.assertEqual(self.run_script().returncode, 0)
+        self.assertFalse(old.exists())
+
+    def test_sweeps_only_once_a_day(self):
+        old = self.other_repo()
+        self.run_script()
+        self.git("worktree", "add", "-q", "--detach", str(old), cwd=self.root / "repos" / "other")
+        self.age(old)
+        self.run_script()
+        self.assertTrue(old.exists(), "同じ日に 2 回巡回した")
+        stamp = self.root / "cache" / "git-wt-clean" / "swept"
+        os.utime(stamp, (TWO_DAYS, TWO_DAYS))
+        self.run_script()
+        self.assertFalse(old.exists(), "1 日過ぎても巡回しない")
+
+    def test_does_not_sweep_without_a_root(self):
+        old = self.other_repo()
+        self.git("config", "--global", "--unset", "wt-clean.sweepRoot")
+        self.run_script()
+        self.assertTrue(old.exists())
+
+    def test_listing_does_not_sweep(self):
+        old = self.other_repo()
+        self.listed()
+        self.builds()
+        self.assertTrue(old.exists())
+        self.assertFalse((self.root / "cache").exists())
+
+    def test_sweep_keeps_the_callers_worktree(self):
+        """巡回は各リポのメインから見直すので、呼び出し元のリポを混ぜると守りが外れる。"""
+        self.git("config", "--global", "wt-clean.sweepRoot", str(self.root))
+        path = self.add("caller", "--detach")
+        self.assertEqual(self.run_script(cwd=path).returncode, 0)
+        self.assertTrue(path.exists())
 
     # --- 使い方 -------------------------------------------------------------
 
