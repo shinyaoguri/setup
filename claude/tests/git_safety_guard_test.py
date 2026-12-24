@@ -52,10 +52,13 @@ class HookTestCase(unittest.TestCase):
             ["git", *args], cwd=self.repo, check=True, capture_output=True, text=True
         )
 
-    def run_hook(self, command, cwd=None):
+    def run_hook(self, command, cwd=None, payload_cwd=None):
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+        if payload_cwd is not None:
+            payload["cwd"] = str(payload_cwd)
         return subprocess.run(
             [str(SCRIPT)],
-            input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}),
+            input=json.dumps(payload),
             capture_output=True,
             text=True,
             cwd=cwd or self.repo,
@@ -523,8 +526,8 @@ class ReversibleOperationTest(HookTestCase):
     def test_delete_in_another_repository_asks(self):
         """別のリポジトリを操作する形は、cwd 側の同名ブランチを固定して通さない。
 
-        フックは cwd のリポジトリで固定するので、`cd` や `git -C` の先で消される枝は
-        退避されない (cwd の扱い全般は setup#205)。今までどおり ask に落とす。
+        `../o` は実在しないので操作先を確かめられず、`--git-dir` は読み取らない。どちらも
+        ask に落とす。操作先を読める形は OtherRepositoryTest が持つ (setup#205)。
         """
         self.with_remote()
         self.make_unpushed_branch("feature/x")
@@ -1082,6 +1085,185 @@ class DiscardBackupTest(HookTestCase):
         lines = self.git("discarded").stdout.splitlines()
         self.assertEqual([line.split()[-1] for line in lines], [recent, older, legacy])
         self.assertTrue(lines[0].startswith("20260920-100000"), lines[0])
+
+class OtherRepositoryTest(HookTestCase):
+    """`cd X &&` と `git -C X` は、X のリポジトリの状態で判定し、X に退避する (setup#205)。
+
+    フックの cwd 側に退避すると、「退避したから通す」が別のリポジトリで成り立ってしまい、
+    実際に捨てられる変更はどこにも残らない (`git -C ~/.setup restore …` で実害が出た)。
+    """
+
+    def setUp(self):
+        super().setUp()
+        (self.repo / "f.txt").write_text("cwd\n")
+        self.git("add", "f.txt")
+        self.commit("track")
+        (self.repo / "f.txt").write_text("cwd modified\n")
+        self.outside = tempfile.TemporaryDirectory()
+        self.addCleanup(self.outside.cleanup)
+        self.other = self.make_repo("other")
+
+    def make_repo(self, name):
+        """追跡ファイルに未コミットの変更があるリポジトリを、作業リポジトリの外に作る。"""
+        path = Path(self.outside.name) / name
+        path.mkdir()
+        self.git_in(path, "init", "-q")
+        (path / "f.txt").write_text("original\n")
+        self.git_in(path, "add", "f.txt")
+        self.git_in(path, "commit", "-q", "-m", "init")
+        (path / "f.txt").write_text(f"{name} modified\n")
+        return path
+
+    def git_in(self, repo, *args):
+        return subprocess.run(
+            ["git", *args], cwd=repo, check=True, capture_output=True, text=True
+        ).stdout
+
+    def backups_in(self, repo):
+        return self.git_in(
+            repo, "for-each-ref", "--format=%(refname)", self.BACKUP_NS
+        ).split()
+
+    def drop_backups(self, *repos):
+        for repo in repos:
+            for ref in self.backups_in(repo):
+                self.git_in(repo, "update-ref", "-d", ref)
+
+    def test_discard_is_backed_up_where_it_happens(self):
+        o = self.other
+        for command in (
+            f"git -C {o} restore f.txt",
+            f"git -C {o} checkout -- f.txt",
+            f"git -C {o.parent} -C other checkout -- f.txt",
+            f"git --no-pager -C '{o}' restore f.txt 2>&1 | tail -1",
+            f"cd {o} && git checkout -- f.txt",
+            f"cd {o}; git reset --hard HEAD",
+            f'cd "{o}" >/dev/null && git restore f.txt',
+            f"cd {o.parent}\ncd other\ngit checkout .",
+            f"(cd {o} && git checkout -- f.txt)",
+            f"if true; then cd {o}; git checkout -- f.txt; fi",
+        ):
+            with self.subTest(command=command):
+                self.assert_allowed(self.run_hook(command))
+                refs = self.backups_in(o)
+                contents = [self.git_in(o, "show", f"{ref}:f.txt") for ref in refs]
+                self.assertIn("other modified\n", contents, "操作先に退避が無い")
+                self.assertEqual(self.backups(), [], "無関係な cwd 側に退避した")
+                self.drop_backups(o)
+
+    def test_home_is_expanded(self):
+        for command in (
+            "git -C ~/other restore f.txt",
+            'cd "$HOME/other" && git restore f.txt',
+            "cd ${HOME}/other && git restore f.txt",
+        ):
+            with self.subTest(command=command):
+                result = subprocess.run(
+                    [str(SCRIPT)],
+                    input=json.dumps({"tool_input": {"command": command}}),
+                    capture_output=True, text=True, cwd=self.repo, timeout=30,
+                    env=clean_env(
+                        HOME=self.outside.name, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+                        GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t",
+                    ),
+                )
+                self.assert_allowed(result)
+                self.assertEqual(len(self.backups_in(self.other)), 1)
+                self.drop_backups(self.other)
+
+    def test_every_target_is_backed_up(self):
+        """1 つのコマンドが複数のリポジトリを触るなら、それぞれに退避する。"""
+        third = self.make_repo("third")
+        self.assert_allowed(self.run_hook(
+            f"git restore f.txt && git -C {self.other} restore f.txt && cd {third} && git restore f.txt"
+        ))
+        for repo in (self.repo, self.other, third):
+            self.assertEqual(len(self.backups_in(repo)), 1, repo)
+
+    def test_subshell_does_not_leak_its_directory(self):
+        self.assert_allowed(self.run_hook(f"(cd {self.other} && git status); git restore f.txt"))
+        self.assertEqual(len(self.backups()), 1)
+        self.assertEqual(self.backups_in(self.other), [])
+
+    def test_cd_in_quoted_text_or_heredoc_is_not_followed(self):
+        """文中の cd を追うと、本当に捨てられる側の退避が抜ける。"""
+        for command in (
+            f'echo "a; cd {self.other} && b" && git restore f.txt',
+            f"cat > note <<'EOF'\nit's here\ncd {self.other}\nEOF\ngit restore f.txt",
+        ):
+            with self.subTest(command=command):
+                self.assert_allowed(self.run_hook(command))
+                self.assertEqual(len(self.backups()), 1)
+                self.assertEqual(self.backups_in(self.other), [])
+                self.drop_backups(self.repo)
+
+    def test_unreadable_target_asks(self):
+        """操作先を確かめられなければ、退避を作れなかったものとして扱う。"""
+        for command in (
+            'cd "$DIR" && git checkout -- f.txt',
+            "git -C $(cat dir) restore f.txt",
+            "cd /nonexistent-dir; git reset --hard",
+            "cd - && git restore f.txt",
+            f"git --git-dir={self.other}/.git restore f.txt",
+            f"GIT_DIR={self.other}/.git git restore f.txt",
+            "for d in a b; do git -C $d checkout -- .; done",
+            "cd $DIR && git stash drop",
+            f"cd {self.other} && git restore f.txt # it's",
+        ):
+            with self.subTest(command=command):
+                reason = self.assert_decision(self.run_hook(command), "ask")
+                self.assertIn("操作先", reason)
+                self.assertEqual(self.backups(), [], "無関係な cwd 側に退避した")
+
+    def test_unreadable_target_without_discard_passes(self):
+        """捨てる操作でなければ、操作先が読めなくても人を呼ばない。"""
+        for command in (
+            'cd "$DIR" && git status',
+            "git -C $DIR log --oneline",
+            "git -C $DIR restore --staged f.txt",
+        ):
+            with self.subTest(command=command):
+                self.assert_allowed(self.run_hook(command))
+
+    def test_branch_tip_is_pinned_where_it_is_deleted(self):
+        self.git_in(self.other, "branch", "feature/x")
+        self.git("branch", "feature/x")
+        self.assert_allowed(self.run_hook(f"git -C {self.other} branch -D feature/x"))
+        self.assertEqual(len(self.backups_in(self.other)), 1)
+        self.assertEqual(self.backups(), [])
+
+    def test_agent_settings_elsewhere_ask(self):
+        """設定の巻き戻しは、cwd の外から打っても通さない。"""
+        settings = self.other / "claude" / "settings.json"
+        settings.parent.mkdir()
+        settings.write_text("{}\n")
+        self.git_in(self.other, "add", ".")
+        self.git_in(self.other, "commit", "-q", "-m", "settings")
+        self.git_in(self.other, "commit", "-q", "--allow-empty", "-m", "next")
+        reason = self.assert_decision(
+            self.run_hook(f"git -C {self.other} checkout HEAD~1 -- claude/settings.json"), "ask"
+        )
+        self.assertIn("設定", reason)
+
+    def test_switching_elsewhere_is_not_auto_approved(self):
+        """allow は返さない。~/.setup のような配備元の切り替えは分類器に見せる (setup#206)。"""
+        self.git_in(self.other, "checkout", "-q", "--", "f.txt")
+        self.git_in(self.other, "branch", "old")
+        self.assert_allowed(self.run_hook(f"git -C {self.other} checkout old"))
+
+    def test_staged_secret_elsewhere_is_denied(self):
+        (self.other / ".env").write_text("dummy\n")
+        self.git_in(self.other, "add", "-f", ".env")
+        self.assert_decision(self.run_hook(f"cd {self.other} && git commit -m x"), "deny")
+
+    def test_payload_cwd_is_the_starting_point(self):
+        """フックのプロセスの cwd と payload の cwd が違えば、payload を採る。"""
+        self.assert_auto_approved(
+            self.run_hook("git restore f.txt", payload_cwd=self.other)
+        )
+        self.assertEqual(len(self.backups_in(self.other)), 1)
+        self.assertEqual(self.backups(), [])
+
 
 class MultiLineCommandTest(HookTestCase):
     """改行で繋いだ後続ごと allow にしない (issue #202)。

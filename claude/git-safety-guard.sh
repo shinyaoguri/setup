@@ -51,7 +51,11 @@
 # `git clean -f` は object DB へ入れられず、-x では .build のような無視対象まで
 # 入って費用が非有界になるため、ここは ask のままにしてある。
 #
+# **判定も退避も、git が実際に操作するリポジトリで行う** (setup#205)。`cd X &&` と
+# `git -C X` は「操作先ごとに判定する」の節が読み、操作先の中でこのフックを走らせ直す。
+#
 # 契約: stdin に PreToolUse の JSON。素通しは無出力 + 終了コード 0。
+# 引数 --at-target は、その走らせ直しの印 (操作先を読む段を飛ばす。外からは渡さない)。
 # 呼び出し口は settings.json の hooks.PreToolUse、テストは
 # claude/tests/git_safety_guard_test.py (python3 で直接実行)。
 
@@ -66,6 +70,196 @@ decide() { # $1=allow|deny|ask  $2=理由
 payload=$(cat)
 command=$(printf '%s' "$payload" | jq -r '.tool_input.command // ""' 2>/dev/null) || exit 0
 [ -n "$command" ] || exit 0
+
+# --- 操作先ごとに判定する ---------------------------------------------------
+# 下の判定と退避はどれも「いまのディレクトリのリポジトリ」に対して働く。`cd X && git …` や
+# `git -C X …` をそのまま流すと、無関係な cwd 側に退避を作り、X で捨てられる変更は
+# どこにも残らないまま「退避したから通す」が成り立ってしまう (setup#205)。
+#
+# そこで、コマンドを操作先ごとの git の並びに分け、**操作先の中でこのフックを走らせ直す**。
+# 判定を 1 つも書き換えずに済み、秘密ファイルと設定ファイルの検査も操作先に対して働く。
+#
+#   - どれかが deny / ask なら、それを返す
+#   - それ以外は素通し。**allow は返さない** — 別のリポジトリの操作まで確認ごと消すと、
+#     ~/.setup のブランチを切り替えて設定を巻き戻す形 (setup#206) が分類器にも見えなくなる
+#   - 操作先を読めないもの (変数・コマンド置換・実在しない場所・--git-dir / GIT_DIR) は、
+#     git がどのリポジトリも見つけられない状態で判定する。捨てる操作は退避を作れずに
+#     ask へ落ち、それ以外は通る
+#
+# 語に割るのは shlex で、引用符の中の `cd` は追わない (追うと本当の操作先の退避が抜ける)。
+# 読まないもの: `bash -c '…'` の中・スクリプトの中・シェルの関数と変数。
+#
+# `read` は区切りの NUL に出会わないまま終わるので必ず非 0 を返す。
+IFS='' read -r -d '' TARGETS_PY <<'PY' || true
+import json, os, re, shlex, subprocess, sys
+
+HEREDOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(['\"]?)(\w+)\1")
+SHELL_WORDS = {"then", "do", "else", "{", "!", "time", "command", "builtin"}
+BODY = "\x01heredoc:"
+
+script = os.path.abspath(sys.argv[1])
+payload = json.load(sys.stdin)
+base = os.path.realpath(os.getcwd())
+groups = {}  # 操作先 (読めなければ None) → git の並び
+
+
+def split_heredocs(text):
+    """heredoc の本文を目印の行に置き換える。中の引用符や cd をコマンドとして読まないため。"""
+    lines, bodies, out = text.split("\n"), [], []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        i += 1
+        for match in HEREDOC.finditer(line):
+            end = next((n for n in range(i, len(lines)) if lines[n].strip() == match[2]), None)
+            if end is None:
+                break  # 閉じていない = heredoc ではない (引用符の中の << など)
+            out.append(BODY + str(len(bodies)))
+            bodies.append("\n".join(lines[i:end]))
+            i = end + 1
+    return "\n".join(out), bodies
+
+
+def resolve(here, path):
+    """path へ移った先。確かめられなければ None。"""
+    path = re.sub(r"^(~|\$HOME|\$\{HOME\})(?=/|$)", lambda _: os.path.expanduser("~"), path)
+    if re.match(r"~|.*[$`*?\[{]", path, re.S) or (here is None and not os.path.isabs(path)):
+        return None
+    path = os.path.realpath(os.path.join(here or "/", path))
+    return path if os.path.isdir(path) else None
+
+
+def change_directory(here, words):
+    args = []
+    for word in words[1:]:
+        if re.search(r"[<>]", word):
+            break
+        if word not in ("--", "-L", "-P"):
+            args.append(word)
+    if words[0] == "cd" and not args:
+        return resolve(here, "~")
+    if words[0] == "popd" or len(args) != 1 or args[0].startswith(("-", "+")):
+        return None
+    return resolve(here, args[0])
+
+
+def quote(word):
+    # 要るときだけ引用する。後段は引用符の付いた語を「名前を確定できない」と扱う
+    return shlex.quote(word) if not word or re.search(r"[\s'\"\\;&|<>()`]", word) else word
+
+
+def add(here, text):
+    groups.setdefault(here, []).append(text)
+
+
+def read_segment(here, words, bodies):
+    """1 つのコマンドを操作先へ振り分け、その後のディレクトリを返す。"""
+    if words[0].startswith(BODY):
+        add(here, bodies[int(words[0][len(BODY):])])
+        return here
+    start = 0
+    while start < len(words) - 1 and (words[start] in SHELL_WORDS
+                                      or re.match(r"\w+=", words[start])):
+        start += 1
+    if words[start] in ("cd", "pushd", "popd"):
+        return change_directory(here, words[start:])
+    target, kept = here, list(words)
+    git = next((n for n, w in enumerate(words) if os.path.basename(w) == "git"), None)
+    if git is not None:
+        if any(re.match(r"GIT_(DIR|WORK_TREE)=", w) for w in words[:git]):
+            target = None
+        kept, n = words[:git + 1], git + 1
+        while n < len(words) and words[n].startswith("-"):
+            if words[n] == "-C" and n + 1 < len(words):
+                target = resolve(target, words[n + 1])
+                n += 2
+                continue
+            if re.match(r"--(git-dir|work-tree)", words[n]):
+                target = None
+            width = 2 if words[n] in ("-c", "--git-dir", "--work-tree") else 1
+            kept += words[n:n + width]
+            n += width
+        kept += words[n:]
+    add(target, " ".join(map(quote, kept)))
+    return here
+
+
+def read_command(text):
+    text, bodies = split_heredocs(text.replace("\\\n", " "))
+    lexer = shlex.shlex(re.sub(r"(?m)^[ \t]*#.*$", "", text), posix=True,
+                        punctuation_chars=";&|()\n")
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    here, outer, words = base, [], []
+    for token in [*lexer, "\n"]:
+        if not re.fullmatch(r"[;&|()\n]+", token):
+            words.append(token)
+            continue
+        for mark in token:
+            if mark == "(" and words and words[-1].endswith("$"):
+                outer.append((here, words))  # $( … ) の外側の語は、閉じた後へ続く
+                words = []
+                continue
+            if words:
+                here = read_segment(here, words, bodies)
+                words = []
+            if mark == "(":
+                outer.append((here, []))
+            elif mark == ")" and outer:  # サブシェルの中の cd は外へ持ち越されない
+                here, words = outer.pop()
+
+
+def judge(target, commands):
+    command = "\n".join(commands)
+    env, cwd = dict(os.environ), target
+    if target is None:
+        env["GIT_DIR"], cwd = os.devnull, base
+    result = subprocess.run(
+        [script, "--at-target"], cwd=cwd, env=env, text=True, stdout=subprocess.PIPE, check=True,
+        input=json.dumps({**payload, "cwd": cwd, "tool_input": {"command": command}}),
+    )
+    return json.loads(result.stdout)["hookSpecificOutput"] if result.stdout.strip() else {}
+
+
+try:
+    read_command(payload["tool_input"]["command"])
+except ValueError:  # 引用符が閉じていないなど、語に割れない
+    groups = {None: [payload["tool_input"]["command"]]}
+if set(groups) <= {base}:
+    sys.exit(3)  # 操作先はいまのディレクトリだけ。呼び手がそのまま判定する
+
+verdicts = [(target, judge(target, commands)) for target, commands in groups.items()]
+for decision in ("deny", "ask"):
+    for target, verdict in verdicts:
+        if verdict.get("permissionDecision") != decision:
+            continue
+        where = f"操作先: {target}" if target else (
+            "操作先のリポジトリを読み取れなかった (cd / git -C の先が変数・コマンド置換・実在しない"
+            "場所か、--git-dir を使っている)。パスを直に書いて打ち直せば、そこに退避を作れる")
+        verdict["permissionDecisionReason"] = f"{where}\n\n{verdict['permissionDecisionReason']}"
+        print(json.dumps({"hookSpecificOutput": verdict}, ensure_ascii=False))
+        sys.exit(0)
+PY
+
+if [ "${1:-}" != "--at-target" ]; then
+  # フックのプロセスの cwd ではなく、コマンドの実行先を起点にする
+  start_dir=$(printf '%s' "$payload" | jq -r '.cwd // ""' 2>/dev/null)
+  if [ -n "$start_dir" ]; then cd "$start_dir" 2>/dev/null || export GIT_DIR=/dev/null; fi
+
+  # 操作先が変わりうる綴りがあるときだけ読む (毎回の Bash で python を起こさない)
+  if [[ "$command" == *git* ]] && printf '%s' "$command" |
+    grep -qE '(^|[^[:alnum:]_.-])(cd|pushd|popd)([[:space:];&|)]|$)|[[:space:]]-C|--git-dir|--work-tree|GIT_(DIR|WORK_TREE)='; then
+    printf '%s' "$payload" | python3 -c "$TARGETS_PY" "${BASH_SOURCE[0]}"
+    case $? in
+      0) exit 0 ;;
+      3) ;;
+      # 読む段そのものが動かなかった。操作先が分からないので、退避は作れないものとして扱う
+      *) export GIT_DIR=/dev/null ;;
+    esac
+  fi
+fi
 
 # git のサブコマンドの手前にはグローバルオプション (-C <path> など) が入りうるので、
 # 「git … <サブコマンド>」の間は緩く見る。ask 止まりなので多少の過検出は許容する。
@@ -169,7 +363,8 @@ deletes_branch_by_force() {
 #
 # 別のリポジトリを操作する形 (`cd` / `pushd` の後・`git -C` / `--git-dir` / `--work-tree`)
 # は何も返さない。先端の固定は cwd のリポジトリで行うので、名前を返すと cwd 側の同名の
-# 枝を固定して「退避済み」と扱ってしまう (cwd の扱い全般は setup#205)。
+# 枝を固定して「退避済み」と扱ってしまう。操作先を読めた形は、ここへ来る前に綴りから
+# 外れている (「操作先ごとに判定する」の節)。残っているのは読めなかったものだけ。
 branch_delete_targets() {
   printf '%s' "$command" |
     awk '{ gsub(/&&|\|\||[;&|]/, "\n"); print }' |
