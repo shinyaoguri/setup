@@ -136,6 +136,9 @@ python3 claude/tests/runcat_metrics_test.py
   許容する」が「気付けないリスク」になる。復元は種類で違う (作業ツリーは
   `git checkout <ref> -- <path>`・ブランチは `git branch <名前> <ref>`・HEAD は
   `git reset --hard <ref>`)
+- **退避は、`cd X &&` や `git -C X` の先のリポジトリに作られる** (setup#205)。別リポジトリの操作には
+  `allow` を返さず分類器へ戻すので、退避先は画面に出ない。探すときは**そのリポジトリの中で**
+  `git discarded` を打つ。操作先が変数などで読めないときは、退避を作れないものとして `ask` になる
 - **退避があっても通さないものが 2 つある。** `git clean -f` は追跡外ファイルを object DB へ
   入れられず `-x` では無視対象まで対象に入って費用が非有界になるので `ask` のまま。
   `git checkout <rev> -- <settings.json>` は `autoMode.hard_deny` の自己権限拡大に当たるので、
