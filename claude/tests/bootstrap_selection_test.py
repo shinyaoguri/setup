@@ -84,7 +84,7 @@ class DeclarationTest(unittest.TestCase):
                 self.assertIn(("cask", name), self.optional)
 
     def test_appstore_has_no_required_side(self):
-        """App Store に必須は無い (RunCat の seed はカードを書くだけで失敗しない)。"""
+        """App Store に必須は無い (無いと setup か playbook が壊れるものが無い)。"""
         self.assertEqual({e for e in self.required if e[0] == "mas"}, set())
         self.assertTrue({e for e in self.optional if e[0] == "mas"})
 

@@ -58,7 +58,7 @@ ansible-playbook playbook_sillicon_mac.yml --tags claude
 python3 -m unittest discover -s claude/tests -p '*_test.py' -v
 
 # 1 本だけ流す
-python3 claude/tests/runcat_metrics_test.py
+python3 claude/tests/git_safety_guard_test.py
 ```
 
 ## 非自明なところ
@@ -69,7 +69,7 @@ python3 claude/tests/runcat_metrics_test.py
 - **playbook は本体の checkout (`~/.setup`) から流す。** symlink の先は `playbook_dir` から組むので、
   worktree から流すと `~/.claude/*` や `~/.zshrc` が worktree を指し、掃除された時点で全部切れる
   (PreToolUse のガードは `onFailure: "block"` を付けてあるので、実体が切れると Bash が丸ごと
-  拒否されて作業が止まる。Stop・PostToolUse・statusLine は本体の既定どおり fail-open のまま
+  拒否されて作業が止まる。Stop・PostToolUse は本体の既定どおり fail-open のまま
   無音で外れる)。`tasks/claude.yml` と `tasks/zshrc.yml` は
   worktree からの実行を先頭で止める (#209)。分かったうえで流すときは `-e allow_worktree_source=true`
 - **グローバル規約は「共通 + エージェントごとの差分」で持つ** (setup#347)。どのエージェントにも

@@ -291,31 +291,6 @@
       "gap": "フックが fail-open で、スクリプトが落ちると無音で素通りする (shinyaoguri/setup#335)。スキルの埋め込みシェルコマンドでは PreToolUse が発火せず検査が届かない (shinyaoguri/setup#336)。デスクトップアプリでは claude の上に Helpers/disclaimer のラッパーが挟まる (親子の鎖の判定には影響しないと実測で確認)"
     },
     {
-      "id": "usage-visibility",
-      "intent": "レート制限の残りと、動いているセッションの一覧を常時見える所に出す",
-      "why": "上限への到達と、放置したままのセッションに気付けない",
-      "rationale": ["tasks/claude.yml 冒頭コメントの runcat-metrics.py の節", "claude/runcat-metrics.py の docstring"],
-      "means": [
-        {"kind": "self", "ref": "claude/runcat-metrics.py"},
-        {"kind": "native", "ref": "settings:statusLine"}
-      ],
-      "depends_on": [
-        {"surface": "statusline-input", "name": "rate_limits", "stability": "documented"},
-        {"surface": "hook-event", "name": "PostToolUse", "stability": "documented"},
-        {"surface": "hook-event", "name": "Stop", "stability": "documented"},
-        {"surface": "hook-input", "name": "transcript_path", "stability": "documented"},
-        {"surface": "file-format", "name": "transcript の JSONL 形式", "stability": "undocumented"},
-        {"surface": "internal-api", "name": "api/oauth/usage", "stability": "undocumented"},
-        {"surface": "internal-api", "name": "OAuth トークンを預ける keychain のサービス名", "stability": "undocumented"},
-        {"surface": "desktop-app", "name": "デスクトップアプリでは statusLine が実行されない", "stability": "undocumented"},
-        {"surface": "desktop-app", "name": "デスクトップアプリは CLI 用の keychain 項目のトークンを更新しない", "stability": "undocumented"},
-        {"surface": "statusline-input", "name": "spend_limit", "stability": "documented"}
-      ],
-      "verify": ["claude/tests/runcat_metrics_test.py"],
-      "sunset": "デスクトップアプリが statusLine を実行するようになったらフック経由の入口を消す。statusLine か公式の API がモデル別の週間制限を出すようになったら内部 API への依存を消す",
-      "gap": "使用量の取得が失敗し続け (成功の控えの最終更新は 2026-09-22)、レート制限カードが古い値を `≥` 付きで出している。statusLine だけが書く控えも 2026-09-21 で止まっており、フック経路のセッション一覧だけが生きている (shinyaoguri/setup#247)。transcript のキーは実機で照合して成り立つが、`aiTitle` は直近 40 本の transcript に 1 件も無くデッドコードの疑い"
-    },
-    {
       "id": "branch-worktree-hygiene",
       "intent": "役目を終えたローカルブランチと worktree を、情報を失わないと証明できるものだけ自動で片付ける",
       "why": "squash merge と worktree 分離の運用では、マージ済みのブランチと残骸 worktree が放っておくと溜まり続ける",

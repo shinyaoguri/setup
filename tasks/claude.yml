@@ -1,28 +1,11 @@
 ---
-# Claude Code グローバル設定 (CLAUDE.md / settings.json / statusLine スクリプト) のリンク。
+# Claude Code グローバル設定 (CLAUDE.md / settings.json / フックのスクリプト) のリンク。
 # スキルはこのリポでは配らない: 自作・第三者とも plugin marketplace で供給する
 # (settings.json の extraKnownMarketplaces / enabledPlugins。自作は shinyaoguri/claude-plugins)
 #
 # ここに並ぶ配布物が「何をしたくて在るのか」と「本体に何が入ったらやめるのか」の索引は
 # claude/intents.json (配布はしない)。配布物を足したら台帳にも足す — テストが落とす
 
-# runcat-metrics.py は RunCat Neo の Custom Metrics 連携。上流サンプルをベースに拡張し、
-# statusLine が動かないデスクトップアプリ向けに hook 経由の入口も持たせている:
-# https://github.com/runcat-dev/RunCatNeo/tree/main/docs/samples/claude-code
-# 呼び出し口は settings.json の statusLine / hooks、テストは
-# claude/tests/runcat_metrics_test.py (python3 で直接実行)
-#
-# カードは 2 枚に分けて書き出す。RunCat 側には別々のソースとして登録する:
-#
-#   設定 → Metrics → Custom Metrics → Add Custom Metrics Source
-#     ~/.claude/runcat-usage.json     レート制限 (5h / 週間 / モデル別)
-#     ~/.claude/runcat-sessions.json  動いているセッションの一覧
-#
-# この登録だけは RunCat アプリ側の設定 (security-scoped bookmark) なので playbook では
-# 面倒を見られない。代わりに、登録時にファイルが無いと選べないため、下の seed タスクで
-# 空のカードを先に置いておく。カードそのものは実行時の生成物なのでリポジトリでは
-# 管理しない (管理するのは書き出す側のスクリプトと、それを呼ぶ settings.json)。
-#
 # git-safety-guard.sh は取り返しのつかない git 操作と秘密ファイルのコミットを止める
 # PreToolUse フック。リポジトリの外 (clone する前・~/ 直下・git 管理外のディレクトリ) でも
 # 守る必要があるので、ここに残る側である。呼び出し口は settings.json の hooks、
@@ -73,7 +56,7 @@
 # 下の symlink は先を playbook_dir から組む。worktree (.claude/worktrees/*) から流すと
 # ~/ 配下のリンクが worktree を指し、worktree が掃除された時点で全部切れる。PreToolUse の
 # ガードは onFailure: "block" を付けてあるので、切れると Bash が丸ごと拒否されて作業が止まる
-# (setup#335)。Stop・PostToolUse・statusLine と autoMode は fail-open のままなので、そちらは
+# (setup#335)。Stop・PostToolUse と autoMode は fail-open のままなので、そちらは
 # 無音で外れる。このリポジトリの開発は worktree で行うのが常で、「確かめるために流す」で踏みうる。
 #
 # 本体の場所を引いてそちらを指す手もあるが、採らない — 「worktree で直したのに反映
@@ -96,7 +79,6 @@
     claude_config_files:
       - CLAUDE.md
       - settings.json
-      - runcat-metrics.py
       - git-safety-guard.sh
       - provisioning-preflight.sh
       - automode-guard.py
@@ -162,13 +144,6 @@
     dest: "{{ ansible_facts['env']['HOME'] }}/.claude/AGENTS.md"
     state: link
     force: true
-
-# Claude Code を一度も動かしていない環境でも RunCat へ登録できるよう、空のカードを置く。
-# スクリプト側が「既にあるカードは触らない」ので、走らせ直しても中身は消えない。
-- name: Seed RunCat metrics cards so they can be registered in RunCat
-  ansible.builtin.command:
-    cmd: "{{ ansible_facts['env']['HOME'] }}/.claude/runcat-metrics.py --seed"
-    creates: "{{ ansible_facts['env']['HOME'] }}/.claude/runcat-sessions.json"
 
 # Gyazo MCP サーバー (macOS 版) を Claude Code の user スコープへ登録する。
 # スクリーンショットを Gyazo にアップロードして URL を得るために使う
