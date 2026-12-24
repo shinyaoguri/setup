@@ -150,7 +150,7 @@ class EnvIsolationTestCase(unittest.TestCase):
     # --- C: 呼び出し元の環境の写しでないか ----------------------------------
     #
     # 漏れる経路は「os.environ を丸ごと写す」ことだけなので、そこだけを見る。
-    # ゼロから組んだ辞書 (runcat_metrics_test) は写していないので素通しでよい
+    # ゼロから組んだ辞書は写していないので素通しでよい
 
     def test_素の_os_environ_を組み直していない(self):
         problems = []

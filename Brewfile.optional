@@ -53,14 +53,12 @@ cask "docker-desktop"
 # App Store
 ###############
 
-# **必須は無い。** RunCatNeo も選択式でよい — tasks/claude.yml の seed はカードの JSON を
-# 書くだけで、RunCat が入っていなくても失敗しない (受け手が居ないだけ)。
+# **必須は無い。** 無いと setup か playbook が壊れるものがここには無い。
 # したがって Brewfile.required に mas 行は置かない。
 # 事前に App Store.app でサインインしておく (mas は CLI から sign-in できない)
 #
 # 2.9GB。加えて .xip の展開が CPU バウンドで 10〜20 分級かかる
 mas "Xcode", id: 497799835
-# tasks/claude.yml が seed する Custom Metrics カードの受け手 (issue #177)
 mas "RunCatNeo", id: 6757801838
 mas "ScreenPointer", id: 1368204906
 mas "Paste", id: 967805235

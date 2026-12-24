@@ -230,15 +230,6 @@ class DeclaredDependencyTest(unittest.TestCase):
         """Brewfile.optional の mas 行を入れるのに要る。"""
         self.assertIn(("brew", "mas"), self.required)
 
-    def test_runcat_is_declared(self):
-        """tasks/claude.yml が seed する Custom Metrics カードの受け手。
-
-        必須ではない (seed はカードの JSON を書くだけで、RunCat が入っていなくても
-        失敗しない。issue #191) が、台帳からは消さない。
-        """
-        self.assertIn("runcat-metrics.py --seed", self.claude_task)
-        self.assertIn(("mas", "RunCatNeo"), self.declared)
-
     def test_gyazo_manual_installer_is_surfaced(self):
         """gyazo cask は installer: manual で、brew は .pkg を置くだけ。
 
