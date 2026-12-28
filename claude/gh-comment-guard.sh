@@ -136,6 +136,22 @@ done <<EOF
 $body_files
 EOF
 
+# 表記は 1 つだけにする (#369)。既定の文 (Generated with …) を残したまま署名を足すと 2 つになる。
+# 数えるのは、表記の行が間に空行と水平線だけを挟んで並ぶとき。説明文が署名の形を引用しているだけの
+# 本文と、投稿を続けて打つコマンドは止めない
+doubled_marks() {
+  printf '%s\n' "$haystack" | tr -d '\r' | awk '
+    /^[[:space:]]*(<sub>|_|\*)*(🤖 *)?(Generated (with|by)|Assisted by) \[Claude Code\]/ {
+      if (open) { found = 1 }
+      open = 1; next
+    }
+    /^[[:space:]]*(-{3,})?[[:space:]]*$/ { next }
+    { open = 0 }
+    END { exit !found }'
+}
+doubled_marks && deny "本文の末尾に Claude の表記が 2 つ以上あります。1 つだけにします。
+「Assisted by [Claude Code]」の行 (モデルの名乗りが付いたもの) を残し、ほかの表記の行を消してから投稿し直してください。"
+
 printf '%s' "$haystack" | grep -qF "$SIGNATURE_KEY" && exit 0
 
 # モデルの ID を表示名へ畳む。claude-opus-5-5 → Opus 5.5、日付の接尾辞は落とす。
@@ -192,7 +208,8 @@ deny "$(cat <<EOF
 ---
 $signature
 
-(--body-file を使っているならファイルの末尾へ足してください。別のエージェント・モデルと
+(「Generated with [Claude Code]」などの表記がすでにあるなら、足さずに置き換えてください。表記は 1 つだけに
+します。--body-file を使っているならファイルの末尾へ足してください。別のエージェント・モデルと
 一緒に作ったなら、括弧の後ろに「 and <名乗り> (<モデル>)」と併記します。署名の文言は
 ~/.claude/CLAUDE.md が正本です)
 EOF
