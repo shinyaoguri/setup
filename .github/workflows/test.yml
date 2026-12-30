@@ -59,7 +59,10 @@ jobs:
           # 版を固定する。shellcheck と同じ理由で、上がった日に無関係な PR が赤くなるのを防ぐ。
           # 更新は手で上げる (手元で確かめるときは `pipx run ansible-lint==<版>`)
           python3 -m pip install ansible-lint==26.8.0
-          ansible-galaxy collection install community.general
+          # Galaxy の API が落ちると無関係な PR が全部赤くなるので、GitHub のタグから入れる。
+          # --no-deps は、依存先を Galaxy へ取りに行かせないため (使うモジュールは依存を要らない)
+          ansible-galaxy collection install --no-deps \
+            git+https://github.com/ansible-collections/community.general.git,14.1.0
 
       - name: ansible-lint
         run: ansible-lint
