@@ -118,7 +118,8 @@
 #
 #   git wt-stale      # 消してよい worktree を一覧
 #   git wt-clean      # それを削除し、実体が消えた登録を prune。残した worktree からも
-#                     # 古い SwiftPM のビルド生成物を消す (issue #363)
+#                     # 古い SwiftPM のビルド生成物を消す (issue #363)。1 日 1 回、
+#                     # 古い Swift 用の mokume の共有ビルドも消す (issue #374)
 - name: Add git alias `wt-stale` (list worktrees that can be removed without losing anything)
   community.general.git_config:
     name: alias.wt-stale
