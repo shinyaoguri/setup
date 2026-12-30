@@ -10,8 +10,9 @@
 # 使い方 (tasks/git.yml がエイリアスとして登録する):
 #   git wt-stale              消してよい worktree を一覧 (= git-wt-clean --list)
 #   git wt-clean              それを削除し、実体が消えた登録を prune する。残した worktree の
-#                             古いビルド生成物も消し、1 日 1 回だけ他のリポジトリも巡回する
-#   --list-builds             消してよいビルドフォルダを一覧 (削除も巡回もしない)
+#                             古いビルド生成物も消し、1 日 1 回だけ、他のリポジトリの巡回と
+#                             mokume の共有ビルドの掃除もする
+#   --list-builds             消してよいビルドフォルダを一覧 (共有ビルドも含む。削除も巡回もしない)
 #   --days N                  最終活動からの日数の閾値 (既定 7)
 #   --merged-days M           仕事が畳まれた worktree の閾値 (既定 1。下の「畳まれた」)
 #
@@ -47,6 +48,12 @@
 # 巡回 (issue #363): 呼ばれたリポジトリしか見ないと、使わなくなったリポジトリほど掃除されない。
 # git config の wt-clean.sweepRoot (複数可。tasks/git.yml が置く) の直下のリポジトリを、
 # 1 日 1 回だけ同じ条件で掃除する。
+#
+# mokume の共有ビルド (issue #374): `mokume` コマンドは、スケッチのビルドを
+# ~/Library/Caches/mokume/build/swiftlang-<版>/ に集める。Swift を上げると置き場が変わり、
+# 前の版の分は二度と使われないのに誰も消さない (手元で 8.7GB)。1 日 1 回、いまの Swift と
+# 違う版で、N 日ファイルが動いていないものを消す。N 日待つのは、Xcode を 2 つ入れて
+# 使い分けている間の古い側を消さないため。いまの版が読めなければ何も消さない。
 #
 # 削除は `git worktree remove` に --force 無しで任せる。上の判定をすり抜けても、
 # 変更や追跡外ファイルがあれば git 自身が断る (二重の安全側)。
@@ -238,10 +245,34 @@ common_dir() {
   (cd "$1" && cd "$(git rev-parse --git-common-dir)" && pwd -P) 2>/dev/null
 }
 
-# wt-clean.sweepRoot の直下のリポジトリを 1 日 1 回だけ掃除する
-sweep_others() {
+# 消してよい mokume の共有ビルドを NUL 区切りで出す (条件は冒頭の「mokume の共有ビルド」)
+print_shared_builds() {
+  local root=$HOME/Library/Caches/mokume/build dir current='' recent
+  # 根がリンクなら触らない。swift は、比べる相手があるときだけ起こす
+  [ -L "$root" ] && return 0
+  for dir in "$root"/swiftlang-*; do
+    [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    if [ -z "$current" ]; then
+      current=$(swift --version 2>/dev/null | sed -n 's/.*(\(swiftlang-[0-9.]*\).*/\1/p' | sed -n 1p)
+      [ -n "$current" ] || return 0
+    fi
+    [ "${dir##*/}" = "$current" ] && continue
+    recent=$(find "$dir" -type f -mmin "-$((days * 1440))" -print -quit 2>/dev/null) || continue
+    [ -z "$recent" ] && printf '%s\0' "$dir"
+  done
+  return 0
+}
+
+clean_shared_builds() {
+  local dir
+  print_shared_builds | while IFS= read -r -d '' dir; do
+    rm -rf "${dir:?}" && echo "cleaned: $dir"
+  done
+}
+
+# 1 日 1 回だけの掃除: mokume の共有ビルドと、wt-clean.sweepRoot の直下のリポジトリ
+sweep_daily() {
   local self stamp root repo mine
-  [ -n "$(git config --get-all wt-clean.sweepRoot)" ] || return 0
   stamp=${XDG_CACHE_HOME:-$HOME/.cache}/git-wt-clean/swept
   [ -e "$stamp" ] && [ $((now - $(mtime "$stamp"))) -lt 86400 ] && return 0
   # 先に印を付ける: Stop hook は並んで走るので、巡回を重ねない。付けられなければ巡回しない
@@ -249,6 +280,7 @@ sweep_others() {
   { mkdir -p "${stamp%/*}" && touch "$stamp"; } 2>/dev/null || return 0
   self=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")
   mine=$(common_dir .)
+  clean_shared_builds
   git config --type=path --get-all wt-clean.sweepRoot | while IFS= read -r root; do
     for repo in "$root"/*/; do
       [ -d "$repo.git" ] || continue
@@ -261,7 +293,7 @@ sweep_others() {
 
 case "$list" in
   worktrees) each_worktree print_removable; exit 0 ;;
-  builds) each_worktree print_builds | tr '\0' '\n'; exit 0 ;;
+  builds) { each_worktree print_builds; print_shared_builds; } | tr '\0' '\n'; exit 0 ;;
 esac
 
 each_worktree print_removable | while IFS= read -r path; do
@@ -271,5 +303,5 @@ git worktree prune
 each_worktree print_builds | while IFS= read -r -d '' build; do
   clean_build "$build"
 done
-[ "$sweep" = 1 ] && sweep_others
+[ "$sweep" = 1 ] && sweep_daily
 exit 0

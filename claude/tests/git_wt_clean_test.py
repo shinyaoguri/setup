@@ -5,6 +5,7 @@ Stop hook が全リポジトリの全ターンで流すので、**消しても�
 消す**ことを固定する。消す側 (clean・参照済み・無活動) と残す側 (変更あり・追跡外あり・
 locked・未参照のコミット・最近の活動・呼び出し元・メイン) を 1 件ずつ並べる。
 残す worktree から SwiftPM のビルド生成物だけを消すこと、1 日 1 回の巡回も見る (issue #363)。
+mokume の共有ビルドは、いまの Swift と違う版の古いものだけを消す (issue #374)。
 
     python3 claude/tests/git_wt_clean_test.py
 """
@@ -35,7 +36,12 @@ class GitWtCleanTest(unittest.TestCase):
             "[user]\n\tname = t\n\temail = t@example.com\n"
             "[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n"
         )
+        # 共有ビルドは HOME の下を見るので、本物の HOME を渡さない
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        self.fake_swift("Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)")
         self.env = clean_env(
+            HOME=str(self.root / "home"), PATH=f"{self.bin}:{os.environ['PATH']}",
             GIT_CONFIG_GLOBAL=str(gitconfig), GIT_CONFIG_NOSYSTEM="1",
             GIT_CEILING_DIRECTORIES=str(self.root),
             XDG_CACHE_HOME=str(self.root / "cache"),
@@ -46,6 +52,11 @@ class GitWtCleanTest(unittest.TestCase):
         (self.main / "a.txt").write_text("a\n")
         self.git("add", ".")
         self.git("commit", "-qm", "init")
+
+    def fake_swift(self, version, status=0):
+        swift = self.bin / "swift"
+        swift.write_text(f"#!/bin/sh\necho 'swift-driver version: 1.0 {version}'\nexit {status}\n")
+        swift.chmod(0o755)
 
     def git(self, *args, cwd=None):
         return subprocess.run(
@@ -392,6 +403,54 @@ class GitWtCleanTest(unittest.TestCase):
         path = self.add("caller", "--detach")
         self.assertEqual(self.run_script(cwd=path).returncode, 0)
         self.assertTrue(path.exists())
+
+    # --- mokume の共有ビルド (issue #374) --------------------------------------
+
+    def shared_build(self, toolchain, when=OLD):
+        store = self.root / "home/Library/Caches/mokume/build" / toolchain / "0.56.1"
+        store.mkdir(parents=True)
+        (store / "workspace-state.json").write_text("{}")
+        os.utime(store / "workspace-state.json", (when, when))
+        return store.parent
+
+    def test_cleans_shared_builds_of_another_swift(self):
+        old = self.shared_build("swiftlang-6.4.2.1.9")
+        current = self.shared_build("swiftlang-6.4.4.3.6")
+        resolve = self.shared_build("resolve")
+        self.assertEqual(self.builds(), {old})
+        self.assertTrue(old.exists(), "一覧が消した")
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(old.exists())
+        self.assertTrue(current.exists())
+        self.assertTrue(resolve.exists())
+
+    def test_keeps_recently_used_shared_builds(self):
+        """Xcode を 2 つ使い分けている間は、いまの版でない側も使っている。"""
+        old = self.shared_build("swiftlang-6.4.2.1.9", when=TWO_DAYS)
+        self.run_script()
+        self.assertTrue(old.exists())
+
+    def test_keeps_shared_builds_when_the_swift_version_is_unknown(self):
+        """いまの版が読めなければ、どれが古いか言えない。"""
+        old = self.shared_build("swiftlang-6.4.2.1.9")
+        self.fake_swift("error: no developer tools", status=1)
+        self.run_script()
+        self.assertTrue(old.exists())
+
+    def test_cleans_shared_builds_only_once_a_day(self):
+        self.run_script()
+        old = self.shared_build("swiftlang-6.4.2.1.9")
+        self.run_script()
+        self.assertTrue(old.exists(), "同じ日に 2 回掃除した")
+
+    def test_does_not_follow_a_linked_shared_build(self):
+        target = self.root / "elsewhere"
+        target.mkdir()
+        root = self.root / "home/Library/Caches/mokume/build"
+        root.mkdir(parents=True)
+        (root / "swiftlang-6.4.2.1.9").symlink_to(target)
+        self.assertEqual(self.builds(), set())
 
     # --- 使い方 -------------------------------------------------------------
 
